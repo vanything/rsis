@@ -1,0 +1,9 @@
+[package]
+name = "rsis-workflow"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rsis-ir = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }

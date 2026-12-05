@@ -1,0 +1,9 @@
+[package]
+name = "rsis-platform-macos"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rsis-ir = { workspace = true }
+rsis-platform = { workspace = true }
+thiserror = { workspace = true }

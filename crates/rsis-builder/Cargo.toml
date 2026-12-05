@@ -1,0 +1,15 @@
+﻿[package]
+name = "rsis-builder"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rsis-ir = { workspace = true }
+rsis-config = { workspace = true }
+rsis-compiler = { workspace = true }
+rsis-package = { workspace = true }
+rsis-platform-windows = { workspace = true }
+glob = { workspace = true }
+sha2 = { workspace = true }
+zstd = { workspace = true }
+thiserror = { workspace = true }

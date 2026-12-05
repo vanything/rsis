@@ -1,0 +1,8 @@
+[package]
+name = "rsis-platform"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rsis-ir = { workspace = true }
+thiserror = { workspace = true }

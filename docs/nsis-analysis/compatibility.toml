@@ -1,0 +1,460 @@
+# Machine-readable NSIS/Inno capability coverage matrix.
+# Update `status` whenever an implementation lands; `rsis plan --coverage`
+# (future) and audits consume this file.
+# status: implemented | planned | unavailable
+# Every `implemented` entry MUST have a test reference.
+
+# ── Filesystem ────────────────────────────────────────────────────────────
+[[features]]
+id = "filesystem.deploy"
+nsis = ["File"]
+inno = ["[Files]"]
+status = "implemented"
+rust_module = "rsis-actions::deploy"
+test = "engine_tests::deploys_files_and_creates_directories"
+
+[[features]]
+id = "filesystem.copy_runtime"
+nsis = ["CopyFiles"]
+inno = []
+status = "implemented"
+rust_module = "rsis-actions::file"
+test = "engine_tests::file_copy_move_delete_hash_actions"
+
+[[features]]
+id = "filesystem.move"
+nsis = ["Rename"]
+inno = []
+status = "implemented"
+rust_module = "rsis-actions::file"
+test = "engine_tests::file_copy_move_delete_hash_actions"
+
+[[features]]
+id = "filesystem.delete"
+nsis = ["Delete"]
+inno = ["[InstallDelete]"]
+status = "implemented"
+rust_module = "rsis-actions::file"
+test = "engine_tests::file_copy_move_delete_hash_actions"
+
+[[features]]
+id = "filesystem.overwrite_policies"
+nsis = []
+inno = ["ignoreversion", "onlyifdoesntexist", "comparetimestamp"]
+status = "implemented"
+rust_module = "rsis-actions::deploy"
+test = "e2e::install_verify_upgrade_uninstall"
+
+[[features]]
+id = "filesystem.reboot_replace"
+nsis = ["Rename /REBOOTOK", "Delete /REBOOTOK"]
+inno = ["restartreplace"]
+status = "implemented"
+rust_module = "rsis-platform-windows::fs"
+test = "e2e::install_verify_upgrade_uninstall"
+
+[[features]]
+id = "directory.create"
+nsis = ["CreateDirectory", "SetOutPath"]
+inno = []
+status = "implemented"
+rust_module = "rsis-actions::directory"
+test = "engine_tests::deploys_files_and_creates_directories"
+
+[[features]]
+id = "directory.remove"
+nsis = ["RMDir"]
+inno = ["[UninstallDelete]"]
+status = "implemented"
+rust_module = "rsis-actions::directory"
+test = "e2e::install_verify_upgrade_uninstall"
+
+# ── Registry ──────────────────────────────────────────────────────────────
+[[features]]
+id = "registry.write"
+nsis = ["WriteRegStr", "WriteRegDWORD", "WriteRegBin"]
+inno = ["[Registry]"]
+status = "implemented"
+rust_module = "rsis-platform-windows::registry"
+test = "engine_tests::registry_write_and_rollback"
+
+[[features]]
+id = "registry.read"
+nsis = ["ReadRegStr"]
+inno = ["[Code] RegQueryStringValue"]
+status = "implemented"
+rust_module = "rsis-actions::registry"
+test = "engine_tests::registry_read_and_delete_actions"
+
+[[features]]
+id = "registry.delete"
+nsis = ["DeleteRegValue", "DeleteRegKey"]
+inno = ["[Registry] uninsdeletekey"]
+status = "implemented"
+rust_module = "rsis-actions::registry"
+test = "engine_tests::registry_read_and_delete_actions"
+
+[[features]]
+id = "registry.uninstall_policies"
+nsis = []
+inno = ["uninsdeletevalue", "uninsdeletekey", "uninsdeletekeyifempty"]
+status = "implemented"
+rust_module = "rsis-uninstaller"
+test = "e2e::install_verify_upgrade_uninstall"
+
+[[features]]
+id = "registry.arp_uninstall_key"
+nsis = ["manual script"]
+inno = ["automatic"]
+status = "implemented"
+rust_module = "rsis-actions::arp"
+test = "e2e::install_verify_upgrade_uninstall"
+
+# ── Shell / integration ───────────────────────────────────────────────────
+[[features]]
+id = "shortcut.create"
+nsis = ["CreateShortCut"]
+inno = ["[Icons]"]
+status = "implemented"
+rust_module = "rsis-platform-windows::shell"
+test = "engine_tests::shortcut_created_and_rolled_back"
+
+[[features]]
+id = "shortcut.desktop"
+nsis = ["CreateShortCut $DESKTOP"]
+inno = ["[Tasks] desktopicon"]
+status = "implemented"
+rust_module = "rsis-actions::shortcut"
+test = "engine_tests::shortcut_created_and_rolled_back"
+
+[[features]]
+id = "environment.variables"
+nsis = ["WriteEnvStr plugin", "EnVar plugin"]
+inno = ["[Registry] Environment"]
+status = "implemented"
+rust_module = "rsis-actions::environment"
+test = "engine_tests::path_environment_undo_removes_only_added_entry"
+
+[[features]]
+id = "environment.path_management"
+nsis = ["EnVar plugin"]
+inno = ["[Registry] + [Code]"]
+status = "implemented"
+rust_module = "rsis-actions::environment"
+test = "engine_tests::path_environment_undo_removes_only_added_entry"
+
+[[features]]
+id = "environment.broadcast"
+nsis = ["SendMessage WM_SETTINGCHANGE"]
+inno = ["automatic"]
+status = "implemented"
+rust_module = "rsis-platform-windows::environment"
+test = "engine_tests::path_environment_undo_removes_only_added_entry"
+
+# ── Execution ─────────────────────────────────────────────────────────────
+[[features]]
+id = "process.start"
+nsis = ["Exec", "ExecWait"]
+inno = ["[Run]"]
+status = "implemented"
+rust_module = "rsis-actions::process"
+test = "engine_tests::process_start_waits_and_captures_exit_code"
+
+[[features]]
+id = "process.start_silent"
+nsis = ["nsExec::ExecToLog"]
+inno = ["runhidden"]
+status = "implemented"
+rust_module = "rsis-actions::process"
+test = "engine_tests::process_start_waits_and_captures_exit_code"
+
+[[features]]
+id = "process.stop"
+nsis = ["KillProcDLL plugin"]
+inno = ["[Code] taskkill"]
+status = "implemented"
+rust_module = "rsis-actions::process"
+test = "engine_tests::process_stop_missing_image_is_ok"
+
+[[features]]
+id = "process.wait"
+nsis = ["WaitFor"]
+inno = []
+status = "implemented"
+rust_module = "rsis-actions::process"
+test = "platform-windows::waiting_for_missing_process_is_ok"
+
+# ── Flow control / scripting ──────────────────────────────────────────────
+[[features]]
+id = "flow.variables"
+nsis = ["Var", "StrCpy", "IntOp"]
+inno = ["[Code]"]
+status = "implemented"
+rust_module = "rsis-workflow::context"
+test = "engine_tests::flow_control_condition_loop_foreach"
+
+[[features]]
+id = "flow.conditions"
+nsis = ["StrCmp", "IntCmp", "IfErrors", "LogicLib"]
+inno = ["Check:", "[Code] if"]
+status = "implemented"
+rust_module = "rsis-workflow::expression"
+test = "engine_tests::flow_control_condition_loop_foreach"
+
+[[features]]
+id = "flow.loops"
+nsis = ["LogicLib loop", "Goto"]
+inno = ["[Code] while/repeat"]
+status = "implemented"
+rust_module = "rsis-workflow::engine"
+test = "engine_tests::flow_control_condition_loop_foreach"
+
+[[features]]
+id = "flow.functions"
+nsis = ["Function", "Call"]
+inno = ["[Code] procedures"]
+status = "implemented"
+rust_module = "rsis-workflow::engine"
+test = "engine_tests::call_runs_function_actions"
+
+[[features]]
+id = "flow.string_ops"
+nsis = ["StrLen", "StrCpy", "StrCmp"]
+inno = ["[Code] string routines"]
+status = "implemented"
+rust_module = "rsis-workflow::stdlib"
+test = "eval::builtin_functions"
+
+[[features]]
+id = "flow.error_branching"
+nsis = ["IfErrors", "ClearErrors", "Goto"]
+inno = ["[Code] try/except"]
+status = "implemented"
+rust_module = "rsis-workflow::engine"
+test = "engine_tests::on_error_continue_keeps_going"
+
+[[features]]
+id = "flow.preprocessor"
+nsis = ["!define", "!macro", "!ifdef"]
+inno = ["ISPP"]
+status = "implemented"
+rust_module = "rsis-compiler::variables"
+test = "rsis-compiler::static_variables_resolve_in_paths"
+
+# ── Components / UI ───────────────────────────────────────────────────────
+[[features]]
+id = "components.selection"
+nsis = ["Section", "SectionGroup", "InstType"]
+inno = ["[Components]", "[Types]"]
+status = "implemented"
+rust_module = "rsis-actions::engine"
+test = "e2e::install_verify_upgrade_uninstall"
+
+[[features]]
+id = "components.dependencies"
+nsis = ["manual LogicLib"]
+inno = ["[Components] fixed dependency hack"]
+status = "implemented"
+rust_module = "rsis-compiler::dag"
+test = "rsis-compiler::rejects_component_dependency_cycle"
+
+[[features]]
+id = "tasks.boolean"
+nsis = ["Section with /o flag"]
+inno = ["[Tasks]"]
+status = "implemented"
+rust_module = "rsis-config::tasks"
+test = "engine_tests::task_gate_controls_actions"
+
+[[features]]
+id = "ui.wizard_pages"
+nsis = ["Page", "MUI2"]
+inno = ["wizard pages"]
+status = "implemented"
+rust_module = "rsis-ui"
+test = "rsis-ui::pages_follow_configuration_order_and_license_gate"
+
+[[features]]
+id = "ui.silent_mode"
+nsis = ["SilentInstall"]
+inno = ["/SILENT", "/VERYSILENT"]
+status = "implemented"
+rust_module = "apps/rsis-runtime"
+test = "e2e::install_verify_upgrade_uninstall"
+
+[[features]]
+id = "ui.passive_mode"
+nsis = []
+inno = ["/SILENT"]
+status = "implemented"
+rust_module = "rsis-ui::console"
+test = "e2e::passive_mode_prints_progress"
+
+[[features]]
+id = "i18n.languages"
+nsis = ["LangString", "MUI_LANGDLL"]
+inno = ["[Languages]", ".isl files"]
+status = "implemented"
+rust_module = "rsis-i18n"
+test = "builder_tests::embeds_language_resources"
+
+[[features]]
+id = "ui.messagebox"
+nsis = ["MessageBox"]
+inno = ["MsgBox [Code]"]
+status = "implemented"
+rust_module = "rsis-actions::dialog"
+test = "engine_tests::dialog_fails_in_silent_mode"
+
+[[features]]
+id = "ui.detail_print"
+nsis = ["DetailPrint"]
+inno = []
+status = "implemented"
+rust_module = "rsis-ui::console"
+test = "rsis-ui::passive_mode_handles_all_events"
+
+# ── Packaging ─────────────────────────────────────────────────────────────
+[[features]]
+id = "package.compression_zstd"
+nsis = ["SetCompressor zlib/lzma/bzip2"]
+inno = ["lzma2", "zip"]
+status = "implemented"
+rust_module = "rsis-package"
+test = "package_tests::round_trips_files_and_manifest"
+
+[[features]]
+id = "package.integrity_hashes"
+nsis = ["CRCCheck force"]
+inno = []
+status = "implemented"
+rust_module = "rsis-package"
+test = "package_tests::detects_tampered_payload"
+
+[[features]]
+id = "package.standalone_exe"
+nsis = ["OutFile"]
+inno = ["Output"]
+status = "implemented"
+rust_module = "rsis-builder"
+test = "builder_tests::builder_packs_all_example_files"
+
+[[features]]
+id = "package.install_logging"
+nsis = ["LogSet", "LogText"]
+inno = ["/LOG"]
+status = "implemented"
+rust_module = "rsis-transaction::journal"
+test = "e2e::install_verify_upgrade_uninstall"
+
+# ── Lifecycle ─────────────────────────────────────────────────────────────
+[[features]]
+id = "install.transaction_rollback"
+nsis = []
+inno = []
+status = "implemented"
+rust_module = "rsis-transaction"
+test = "e2e::failing_install_rolls_back"
+
+[[features]]
+id = "install.crash_recovery"
+nsis = []
+inno = []
+status = "implemented"
+rust_module = "rsis-transaction::recovery"
+test = "e2e::interrupted_transaction_is_rolled_back_on_next_start"
+
+[[features]]
+id = "uninstall.embedded"
+nsis = ["WriteUninstaller"]
+inno = ["unins000.exe"]
+status = "implemented"
+rust_module = "apps/rsis-uninstaller"
+test = "e2e::install_verify_upgrade_uninstall"
+
+[[features]]
+id = "uninstall.preserve_data"
+nsis = ["manual"]
+inno = ["uninsneveruninstall", preserve patterns]
+status = "implemented"
+rust_module = "rsis-uninstaller"
+test = "e2e::uninstall_preserves_configured_patterns"
+
+[[features]]
+id = "upgrade.in_place"
+nsis = ["manual script"]
+inno = ["manual script"]
+status = "implemented"
+rust_module = "rsis-runtime::upgrade"
+test = "e2e::install_verify_upgrade_uninstall"
+
+[[features]]
+id = "upgrade.version_gate"
+nsis = ["GetVersion + LogicLib"]
+inno = ["[Code] version compare"]
+status = "implemented"
+rust_module = "rsis-ir::version"
+test = "version::compares_numerically_not_lexicographically"
+
+[[features]]
+id = "extract.standalone"
+nsis = ["7-Zip SFX habit"]
+inno = []
+status = "implemented"
+rust_module = "apps/rsis-runtime"
+test = "e2e::extract_mode_writes_payload_only"
+
+# ── Deferred (M2+) ────────────────────────────────────────────────────────
+[[features]]
+id = "service.scm"
+nsis = ["Service plugin (sc.exe)"]
+inno = ["[Services] (newer versions)"]
+status = "implemented"
+milestone = 2
+rust_module = "rsis-platform-windows::native::service"
+test = "engine_tests::service_actions_execute_and_roll_back; windows service image-path/start-mode units"
+
+[[features]]
+id = "process.restart_manager"
+nsis = []
+inno = ["CloseApplications"]
+status = "implemented"
+milestone = 2
+rust_module = "rsis-platform-windows::native::locks"
+test = "manual locked-file repair (close + restart holder); no-lock unit test"
+
+[[features]]
+id = "dll.registration"
+nsis = ["RegDLL", "Exec 'regsvr32'"]
+inno = ["regserver flag"]
+status = "implemented"
+milestone = 2
+rust_module = "rsis-platform-windows::native::dll"
+test = "engine_tests::dll_registration_actions_execute_and_roll_back; PE machine unit"
+
+[[features]]
+id = "security.authenticode"
+nsis = ["sign post-build"]
+inno = ["SignTool"]
+status = "planned"
+milestone = 2
+rust_module = "rsis-cli::sign"
+test = ""
+
+[[features]]
+id = "shared_files.refcount"
+nsis = ["SharedDLL counts"]
+inno = ["sharedfile flag"]
+status = "implemented"
+milestone = 2
+rust_module = "rsis-platform::shared; rsis-actions::deploy"
+test = "engine_tests::shared_files_are_reference_counted; platform shared refcount unit"
+
+[[features]]
+id = "packaging.standalone_cli"
+nsis = []
+inno = []
+status = "implemented"
+milestone = 2
+rust_module = "apps/rsis-cli; rsis-platform-windows::branding"
+test = "manual copied rsis.exe without cargo/source; embedded stubs + PE branding"

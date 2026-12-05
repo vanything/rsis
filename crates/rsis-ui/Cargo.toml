@@ -1,0 +1,8 @@
+[package]
+name = "rsis-ui"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rsis-ir = { workspace = true }
+rsis-platform = { workspace = true }

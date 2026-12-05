@@ -1,0 +1,25 @@
+[package]
+name = "rsis-runtime"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "rsis-runtime"
+path = "src/main.rs"
+
+[dependencies]
+rsis-ir = { workspace = true }
+rsis-package = { workspace = true }
+rsis-workflow = { workspace = true }
+rsis-actions = { workspace = true }
+rsis-transaction = { workspace = true }
+rsis-platform = { workspace = true }
+rsis-ui = { workspace = true }
+rsis-language = { workspace = true }
+ciborium = { workspace = true }
+serde_json = { workspace = true }
+clap = { workspace = true }
+thiserror = { workspace = true }
+
+[build-dependencies]
+winres = "0.1"

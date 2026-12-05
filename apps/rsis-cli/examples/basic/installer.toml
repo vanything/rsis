@@ -1,0 +1,93 @@
+[package]
+id = "com.rsis.example.basic"
+name = "RSIS Basic"
+version = "1.0.0"
+publisher = "RSIS Examples"
+description = "Minimal example package: files, shortcut, registry, PATH"
+url = "https://example.invalid/rsis"
+
+[build]
+compression = "zstd"
+compression-level = 10
+
+[runtime]
+execution-level = "as-invoker"
+default-mode = "silent"
+
+[install]
+scope = "user"
+default-directory = "{local_app_data}/Programs/RSIS Basic"
+overwrite = "if-newer"
+
+[uninstall]
+enabled = true
+preserve-user-data = true
+
+[upgrade]
+mode = "in-place"
+same-version = "repair"
+
+[[components]]
+id = "core"
+name = "Core files"
+required = true
+
+[[components]]
+id = "docs"
+name = "Documentation"
+default = true
+
+[[tasks]]
+id = "desktop_shortcut"
+name = "Create a desktop shortcut"
+default = true
+
+[[directories]]
+path = "{install_dir}/docs"
+
+[[files]]
+source = "dist/app/**"
+target = "{install_dir}"
+component = "core"
+
+[[files]]
+source = "dist/docs/**"
+target = "{install_dir}/docs"
+component = "docs"
+
+[[shortcuts]]
+name = "RSIS Basic"
+description = "RSIS Basic example application"
+target = "{install_dir}/basic-app.exe"
+location = "desktop"
+when = "${task.desktop_shortcut}"
+
+[[registry]]
+root = "HKCU"
+key = "Software/RSIS/Examples/Basic"
+name = "InstallPath"
+value = "{install_dir}"
+uninstall-delete = "value"
+
+[[registry]]
+root = "HKCU"
+key = "Software/RSIS/Examples/Basic"
+name = "Version"
+value = "{version}"
+uninstall-delete = "key-if-empty"
+
+[hooks]
+post-install = ["log_installed"]
+pre-uninstall = ["log_uninstalling"]
+
+[[actions]]
+id = "log_installed"
+type = "log.info"
+message = "RSIS Basic ${version} installed at ${install_dir}"
+function = true
+
+[[actions]]
+id = "log_uninstalling"
+type = "log.info"
+message = "removing RSIS Basic"
+function = true

@@ -1,0 +1,15 @@
+[package]
+name = "rsis-transaction"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rsis-ir = { workspace = true }
+rsis-platform = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+rsis-platform-windows = { workspace = true }

@@ -1,0 +1,21 @@
+[package]
+name = "rsis-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "rsis"
+path = "src/main.rs"
+
+[dependencies]
+rsis-ir = { workspace = true }
+rsis-config = { workspace = true }
+rsis-compiler = { workspace = true }
+rsis-package = { workspace = true }
+rsis-builder = { workspace = true }
+clap = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+rsis-transaction = { workspace = true }
+serde_json = { workspace = true }

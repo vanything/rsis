@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="R dimensional vector mark">
+<defs>
+ <linearGradient id="face" x1="0" y1="0" x2="1" y2="1">
+  <stop stop-color="#72FFFF"/><stop offset=".25" stop-color="#22C9F5"/>
+  <stop offset=".55" stop-color="#176BFA"/><stop offset=".8" stop-color="#5942F5"/>
+  <stop offset="1" stop-color="#D65CFF"/>
+ </linearGradient>
+ <linearGradient id="upper" x1="0" y1="0" x2="1" y2=".2">
+  <stop stop-color="#C5FFFF"/><stop offset=".45" stop-color="#35DFFC"/>
+  <stop offset=".78" stop-color="#477CFF"/><stop offset="1" stop-color="#E6B6FF"/>
+ </linearGradient>
+ <linearGradient id="depth" x1="0" y1="0" x2="1" y2="1">
+  <stop stop-color="#062B91"/><stop offset=".5" stop-color="#1720B1"/>
+  <stop offset="1" stop-color="#6818B8"/>
+ </linearGradient>
+ <linearGradient id="edge" x1="0" y1="0" x2="1" y2="0">
+  <stop stop-color="#BFFFFF"/><stop offset=".55" stop-color="#65CFFF"/>
+  <stop offset="1" stop-color="#F0BFFF"/>
+ </linearGradient>
+ <filter id="drop" x="-25%" y="-25%" width="150%" height="160%">
+  <feGaussianBlur in="SourceAlpha" stdDeviation="18"/>
+  <feOffset dy="26" dx="2" result="o"/>
+  <feComponentTransfer><feFuncA type="linear" slope=".55"/></feComponentTransfer>
+  <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+ </filter>
+ <path id="rshape" d="M310 270 H602 C760 270 850 360 850 512
+ C850 638 775 716 658 744 L835 872 H652 L500 750 H438
+ C374 750 341 780 309 842 L280 900 H170 L230 746
+ C268 650 342 615 444 615 H590 C660 615 700 579 700 512
+ C700 445 660 409 590 409 H310 Z"/>
+</defs>
+<!-- Side wall / extrusion -->
+<use href="#rshape" transform="translate(0 30)" fill="url(#depth)" filter="url(#drop)"/>
+<!-- Main enamel-glass face -->
+<use href="#rshape" fill="url(#face)"/>
+<!-- Upper curved glass plane -->
+<path d="M310 270 H602 C760 270 850 360 850 512
+ C850 566 834 613 803 650 C785 550 739 486 655 458
+ C631 449 604 447 570 447 H280 Z" fill="url(#upper)" opacity=".82"/>
+<!-- Inner curved fold and reflected blue plane -->
+<path d="M590 409 C660 409 700 445 700 512 C700 579 660 615 590 615
+ H444 C530 595 635 555 685 495 C666 452 634 426 590 409Z"
+ fill="#1525D7" opacity=".45"/>
+<path d="M170 900 L230 746 C268 650 342 615 444 615 H500
+ C408 648 346 695 308 777 L280 900Z" fill="#69F4FF" opacity=".22"/>
+<!-- Beveled light-catching edges -->
+<path d="M310 270 H602 C760 270 850 360 850 512
+ C850 568 835 614 807 649" fill="none" stroke="url(#edge)"
+ stroke-width="9" stroke-linecap="round" opacity=".95"/>
+<path d="M310 270 L280 409 H590" fill="none" stroke="#D7FFFF"
+ stroke-width="5" stroke-linecap="round" opacity=".55"/>
+<path d="M170 900 L230 746 C268 650 342 615 444 615"
+ fill="none" stroke="#79F7FF" stroke-width="7" stroke-linecap="round" opacity=".75"/>
+<path d="M652 872 H835" fill="none" stroke="#F4C6FF"
+ stroke-width="7" stroke-linecap="round" opacity=".82"/>
+</svg>

@@ -1,0 +1,81 @@
+[package]
+id = "com.rsis.example.hello"
+name = "RSIS Hello"
+version = "1.0.0"
+publisher = "RSIS Examples"
+description = "Installs a real Win32 executable built with rustc"
+
+[build]
+compression = "zstd"
+
+[runtime]
+execution-level = "as-invoker"
+default-mode = "gui"
+
+[install]
+scope = "user"
+default-directory = "{local_app_data}/Programs/RSIS Hello"
+
+[uninstall]
+enabled = true
+
+[[components]]
+id = "core"
+name = "RSIS Hello application"
+required = true
+
+[[files]]
+source = "app/**"
+target = "{install_dir}"
+exclude = ["*.pdb"]
+
+[[shortcuts]]
+name = "RSIS Hello"
+description = "RSIS Hello demo application"
+target = "{install_dir}/hello.exe"
+location = "desktop"
+
+[[registry]]
+root = "HKCU"
+key = "Software/RSIS/Examples/Hello"
+name = "InstallPath"
+value = "{install_dir}"
+uninstall-delete = "value"
+
+[[registry]]
+root = "HKCU"
+key = "Software/RSIS/Examples/Hello"
+name = "Version"
+value = "{version}"
+uninstall-delete = "key-if-empty"
+
+[hooks]
+post-install = ["log_installed"]
+
+[[actions]]
+id = "log_installed"
+type = "log.info"
+message = "RSIS Hello ${version} installed to ${install_dir}"
+function = true
+
+[[pages]]
+id = "welcome"
+type = "welcome"
+
+[[pages]]
+id = "license"
+type = "license"
+source = "LICENSE.txt"
+required-acceptance = true
+
+[[pages]]
+id = "components"
+type = "components"
+
+[[pages]]
+id = "directory"
+type = "directory"
+
+[[pages]]
+id = "summary"
+type = "summary"

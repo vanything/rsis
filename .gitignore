@@ -1,0 +1,6 @@
+/target
+dist/
+*.log
+out/
+apps/rsis-cli/examples/hello/app/
+/nsis/

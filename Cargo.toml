@@ -1,0 +1,40 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+rsis-ir = { path = "crates/rsis-ir" }
+rsis-config = { path = "crates/rsis-config" }
+rsis-compiler = { path = "crates/rsis-compiler" }
+rsis-workflow = { path = "crates/rsis-workflow" }
+rsis-actions = { path = "crates/rsis-actions" }
+rsis-transaction = { path = "crates/rsis-transaction" }
+rsis-package = { path = "crates/rsis-package" }
+rsis-builder = { path = "crates/rsis-builder" }
+rsis-platform = { path = "crates/rsis-platform" }
+rsis-platform-windows = { path = "crates/rsis-platform-windows" }
+rsis-platform-macos = { path = "crates/rsis-platform-macos" }
+rsis-platform-linux = { path = "crates/rsis-platform-linux" }
+rsis-ui = { path = "crates/rsis-ui" }
+rsis-language = { path = "crates/rsis-language" }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.9"
+ciborium = "0.2"
+zstd = "0.13"
+sha2 = "0.10"
+uuid = { version = "1", features = ["v7"] }
+clap = { version = "4", features = ["derive", "string"] }
+thiserror = "2"
+glob = "0.3"
+
+[profile.release]
+codegen-units = 1
+opt-level = "z"
+strip = true
+lto = true

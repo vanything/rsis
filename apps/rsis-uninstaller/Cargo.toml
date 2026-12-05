@@ -1,0 +1,23 @@
+[package]
+name = "rsis-uninstaller"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "rsis-uninstaller"
+path = "src/main.rs"
+
+[dependencies]
+rsis-ir = { workspace = true }
+rsis-package = { workspace = true }
+rsis-actions = { workspace = true }
+rsis-transaction = { workspace = true }
+rsis-platform = { workspace = true }
+rsis-workflow = { workspace = true }
+ciborium = { workspace = true }
+serde_json = { workspace = true }
+glob = { workspace = true }
+clap = { workspace = true }
+thiserror = { workspace = true }
+[build-dependencies]
+winres = "0.1"

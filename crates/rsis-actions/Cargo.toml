@@ -1,0 +1,24 @@
+[package]
+name = "rsis-actions"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rsis-ir = { workspace = true }
+rsis-workflow = { workspace = true }
+rsis-platform = { workspace = true }
+rsis-transaction = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+rsis-platform-windows = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rsis-platform-linux = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+rsis-platform-macos = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

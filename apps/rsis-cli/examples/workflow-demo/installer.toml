@@ -1,0 +1,119 @@
+[package]
+id = "com.rsis.example.workflow"
+name = "RSIS Workflow Demo"
+version = "1.0.0"
+publisher = "RSIS Examples"
+description = "Demonstrates conditions, loops, functions, and dynamic registry reads"
+
+[runtime]
+default-mode = "silent"
+
+[install]
+scope = "user"
+default-directory = "{local_app_data}/Programs/RSIS Workflow"
+
+[upgrade]
+mode = "in-place"
+
+[[components]]
+id = "core"
+name = "Core"
+required = true
+
+[[files]]
+source = "dist/**"
+target = "{install_dir}"
+
+[[registry]]
+root = "HKCU"
+key = "Software/RSIS/Examples/Workflow"
+name = "Installed"
+value = "yes"
+uninstall-delete = "key"
+
+[hooks]
+pre-install = ["detect_previous", "branch_on_previous"]
+post-install = [
+    "register_version",
+    "init_steps",
+    "count_steps",
+    "announce_component",
+    "verify_install",
+]
+
+[[actions]]
+id = "init_steps"
+type = "var.set"
+name = "steps"
+value = "0"
+
+[[actions]]
+id = "detect_previous"
+type = "registry.read"
+root = "HKCU"
+key = "Software/RSIS/Examples/Workflow"
+name = "Installed"
+output-var = "previous"
+missing = "null"
+function = true
+
+[[actions]]
+id = "branch_on_previous"
+type = "condition"
+expression = "${var.previous} != null"
+then = ["log_upgrade"]
+else = ["log_fresh"]
+function = true
+
+[[actions]]
+id = "log_upgrade"
+type = "log.info"
+message = "upgrading an existing RSIS Workflow installation"
+function = true
+
+[[actions]]
+id = "log_fresh"
+type = "log.info"
+message = "performing a fresh RSIS Workflow installation"
+function = true
+
+[[actions]]
+id = "register_version"
+type = "registry.write"
+root = "HKCU"
+key = "Software/RSIS/Examples/Workflow"
+name = "Version"
+value = "${version}"
+value-type = "string"
+
+[[actions]]
+id = "count_steps"
+type = "loop"
+while = "${var.steps} < 3"
+steps = ["increment_steps"]
+max-iterations = 10
+
+[[actions]]
+id = "increment_steps"
+type = "var.set"
+name = "steps"
+value = "${var.steps} + 1"
+
+[[actions]]
+id = "announce_component"
+type = "foreach"
+items = "${selected_components}"
+item-var = "current_component"
+steps = ["log_component"]
+
+[[actions]]
+id = "log_component"
+type = "log.info"
+message = "component: ${var.current_component}"
+
+[[actions]]
+id = "verify_install"
+type = "assert"
+expression = 'file_exists(${install_dir} + "/demo.txt")'
+message = "demo.txt must exist after deployment"
+on-error = "rollback"

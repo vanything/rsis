@@ -1,4 +1,4 @@
-﻿use std::cell::RefCell;
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -14,7 +14,7 @@ use rsis_ir::types::{EnvironmentSnapshot, ExecutionLevel, InstallMode, PageType,
 use rsis_ir::{Platform, RsisError};
 use rsis_package::{PackageReader, SpecialEntries};
 use rsis_platform::ui::{WizardCommand, WizardEvent, WizardSurface};
-use rsis_platform::{PlatformBackend, RegistryData};
+use rsis_platform::{ConfirmChoice, PlatformBackend, RegistryData};
 use rsis_transaction::{InstallState, RecordStatus, Transaction, UndoRecord};
 use rsis_ui::wizard::{WizardController, WizardStep};
 use rsis_ui::{ConsoleUi, InstallerEvent, Ui, UiMode};
@@ -198,9 +198,10 @@ fn run(mut args: Args) -> Result<ExitCode, RsisError> {
     }
 
     let mut repair = args.repair;
-    let state = InstallState::read(&base)?;
-    if let Some(state) = &state {
-        let old = rsis_ir::Version::parse(&state.version)?;
+    let mut state = InstallState::read(&base)?;
+    let existing_state = state.clone();
+    if let Some(existing) = &existing_state {
+        let old = rsis_ir::Version::parse(&existing.version)?;
         if old == package.metadata.version {
             if !repair {
                 match package.upgrade.same_version {
@@ -210,7 +211,7 @@ fn run(mut args: Args) -> Result<ExitCode, RsisError> {
                                 success: true,
                                 message: format!(
                                     "{} {} is already installed",
-                                    package.metadata.name, state.version
+                                    package.metadata.name, existing.version
                                 ),
                             });
                         }
@@ -219,17 +220,39 @@ fn run(mut args: Args) -> Result<ExitCode, RsisError> {
                     rsis_ir::types::SameVersionPolicy::Fail => {
                         return Err(RsisError::Execution(format!(
                             "version {} is already installed (same_version = \"error\")",
-                            state.version
+                            existing.version
                         )));
                     }
                     rsis_ir::types::SameVersionPolicy::Repair => repair = true,
                     rsis_ir::types::SameVersionPolicy::Reinstall => {}
+                    rsis_ir::types::SameVersionPolicy::Prompt => {
+                        if mode == InstallMode::Gui
+                            && let Some(dialog) = backend.confirm_dialog()
+                        {
+                            let title = format!("{} is already installed", package.metadata.name);
+                            let message = format!(
+                                "{} {} is already installed.\n\nYes: repair the existing installation\nNo: uninstall it and install again\nCancel: exit setup",
+                                package.metadata.name, existing.version
+                            );
+                            match dialog.choose(&title, &message)? {
+                                ConfirmChoice::Yes => repair = true,
+                                ConfirmChoice::No => {
+                                    uninstall_existing(backend, &existing.install_dir)?;
+                                    state = None;
+                                    repair = false;
+                                }
+                                ConfirmChoice::Cancel => return Ok(ExitCode::from(1)),
+                            }
+                        } else {
+                            repair = true;
+                        }
+                    }
                 }
             }
         } else if package.metadata.version < old && !package.upgrade.allow_downgrade {
             return Err(RsisError::Execution(format!(
                 "installed version {} is newer than {} (downgrade not allowed)",
-                state.version, package.metadata.version
+                existing.version, package.metadata.version
             )));
         }
     }
@@ -562,6 +585,41 @@ fn run_embedded_uninstaller(
     };
     let code = backend.process().start(&launch)?;
     Ok(ExitCode::from(code.clamp(0, 255) as u8))
+}
+
+fn uninstall_existing(backend: &dyn PlatformBackend, install_dir: &str) -> Result<(), RsisError> {
+    let install_dir = PathBuf::from(install_dir);
+    let uninstaller = install_dir.join(".rsis").join(uninstaller_binary_name());
+    if !uninstaller.is_file() {
+        return Err(RsisError::Execution(format!(
+            "embedded uninstaller not found at {}",
+            uninstaller.display()
+        )));
+    }
+    let launch = rsis_platform::ProcessLaunch {
+        exe: uninstaller,
+        arguments: "--silent".to_string(),
+        working_dir: Some(std::env::temp_dir()),
+        wait: true,
+        timeout_ms: Some(120_000),
+    };
+    let code = backend.process().start(&launch)?;
+    if code != 0 {
+        return Err(RsisError::Execution(format!(
+            "existing installation uninstaller exited with code {code}"
+        )));
+    }
+    let rsis_dir = install_dir.join(".rsis");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while rsis_dir.exists() {
+        if std::time::Instant::now() >= deadline {
+            return Err(RsisError::Execution(
+                "timed out waiting for the existing installation to uninstall".to_string(),
+            ));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Ok(())
 }
 
 fn uninstaller_binary_name() -> &'static str {

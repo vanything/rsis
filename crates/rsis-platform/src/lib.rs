@@ -1,4 +1,4 @@
-pub mod dll;
+﻿pub mod dll;
 pub mod elevation;
 pub mod environment;
 pub mod fs;
@@ -25,7 +25,9 @@ pub use service::{
 };
 pub use shortcut::{ShortcutData, ShortcutManager};
 pub use std_fs::StdFileSystem;
-pub use ui::{CheckItem, ConfirmDialog, WizardCommand, WizardEvent, WizardPage, WizardSurface};
+pub use ui::{
+    CheckItem, ConfirmChoice, ConfirmDialog, WizardCommand, WizardEvent, WizardPage, WizardSurface,
+};
 
 use rsis_ir::types::Platform;
 

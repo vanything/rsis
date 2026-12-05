@@ -153,7 +153,7 @@ removing only the added entry.
 |---|---|---|---|
 | `mode` | `in-place\|side-by-side\|abort` | `in-place` | `side-by-side` reserved (M2) 鈥?rejected in M1; `abort` refuses to install over an existing product. |
 | `allow-downgrade` | bool | `false` | Older version over newer 鈫?install or abort. |
-| `same-version` | `repair\|skip\|fail\|reinstall` | `repair` | Behavior when installed == new version. `repair` re-deploys all selected payload files (missing or modified) and re-applies actions; `--repair` forces this even when the policy is `skip` or `fail`. |
+| `same-version` | `repair\|skip\|fail\|reinstall\|prompt` | `repair` | Behavior when installed == new version. `repair` re-deploys selected payload files and re-applies actions; `skip`/`fail` exit or error; `reinstall` runs normally; `prompt` asks **Yes = repair / No = uninstall then reinstall / Cancel** in GUI mode (silent/passive default to repair). `--repair` bypasses the policy. |
 | `preserve-user-data` | bool | `true` | |
 
 ## [language]

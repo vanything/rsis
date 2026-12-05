@@ -1,4 +1,4 @@
-use rsis_ir::RsisError;
+﻿use rsis_ir::RsisError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WizardCommand {
@@ -63,8 +63,23 @@ pub enum WizardEvent {
     Accepted(bool),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfirmChoice {
+    Yes,
+    No,
+    Cancel,
+}
+
 pub trait ConfirmDialog {
     fn confirm(&self, title: &str, message: &str) -> Result<bool, RsisError>;
+
+    fn choose(&self, title: &str, message: &str) -> Result<ConfirmChoice, RsisError> {
+        Ok(if self.confirm(title, message)? {
+            ConfirmChoice::Yes
+        } else {
+            ConfirmChoice::Cancel
+        })
+    }
 }
 
 pub trait WizardSurface {

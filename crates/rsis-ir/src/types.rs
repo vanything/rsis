@@ -220,6 +220,7 @@ pub enum SameVersionPolicy {
     Skip,
     Fail,
     Reinstall,
+    Prompt,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

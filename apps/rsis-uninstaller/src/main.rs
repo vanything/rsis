@@ -1,3 +1,5 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::ExitCode;

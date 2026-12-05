@@ -594,10 +594,10 @@ fn shortcut_created_and_rolled_back() {
         ActionKind::CreateShortcut {
             name: "RsisShortcutTest".to_string(),
             description: "test".to_string(),
-            target: r"C:\Windows\System32\notepad.exe".to_string(),
+            target: "C:/Windows/System32/notepad.exe".to_string(),
             arguments: String::new(),
             working_dir: None,
-            icon: None,
+            icon: Some("C:/Windows/System32/notepad.exe,0".to_string()),
             location: rsis_ir::types::ShortcutLocation::Custom,
             custom_location: Some(harness.base.join("links").to_string_lossy().to_string()),
             component: None,

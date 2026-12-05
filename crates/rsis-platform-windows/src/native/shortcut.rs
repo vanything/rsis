@@ -1,4 +1,4 @@
-use std::path::Path;
+﻿use std::path::Path;
 
 use rsis_ir::RsisError;
 use rsis_platform::ShortcutData;
@@ -28,10 +28,8 @@ impl rsis_platform::ShortcutManager for WindowsShortcuts {
                     .map_err(|error| {
                         RsisError::Execution(format!("CoCreateInstance failed: {error}"))
                     })?;
-                link.SetPath(&windows::core::HSTRING::from(
-                    data.target.to_string_lossy().as_ref(),
-                ))
-                .map_err(map_com("SetPath"))?;
+                link.SetPath(&windows::core::HSTRING::from(native_path(&data.target)))
+                    .map_err(map_com("SetPath"))?;
                 if !data.arguments.is_empty() {
                     link.SetArguments(&windows::core::HSTRING::from(data.arguments.as_str()))
                         .map_err(map_com("SetArguments"))?;
@@ -41,15 +39,15 @@ impl rsis_platform::ShortcutManager for WindowsShortcuts {
                         .map_err(map_com("SetDescription"))?;
                 }
                 if let Some(working_dir) = &data.working_dir {
-                    link.SetWorkingDirectory(&windows::core::HSTRING::from(
-                        working_dir.to_string_lossy().as_ref(),
-                    ))
+                    link.SetWorkingDirectory(&windows::core::HSTRING::from(native_path(
+                        working_dir,
+                    )))
                     .map_err(map_com("SetWorkingDirectory"))?;
                 }
                 if let Some(icon) = &data.icon {
                     let (icon_path, icon_index) = parse_icon(icon);
                     link.SetIconLocation(
-                        &windows::core::HSTRING::from(icon_path.as_str()),
+                        &windows::core::HSTRING::from(native_path(Path::new(&icon_path))),
                         icon_index,
                     )
                     .map_err(map_com("SetIconLocation"))?;
@@ -60,7 +58,7 @@ impl rsis_platform::ShortcutManager for WindowsShortcuts {
                     })?;
                 persist
                     .Save(
-                        windows::core::PCWSTR(wide(&path.to_string_lossy()).as_ptr()),
+                        windows::core::PCWSTR(wide(&native_path(path)).as_ptr()),
                         false,
                     )
                     .map_err(map_com("Save"))
@@ -84,6 +82,10 @@ fn map_com(operation: &'static str) -> impl Fn(windows::core::Error) -> RsisErro
     move |error| RsisError::Execution(format!("shortcut {operation} failed: {error}"))
 }
 
+fn native_path(path: &Path) -> String {
+    path.to_string_lossy().replace('/', "\\")
+}
+
 fn parse_icon(icon: &str) -> (String, i32) {
     match icon.rsplit_once(',') {
         Some((path, index)) => (path.to_string(), index.trim().parse::<i32>().unwrap_or(0)),
@@ -95,6 +97,14 @@ fn parse_icon(icon: &str) -> (String, i32) {
 mod tests {
     use super::*;
     use rsis_platform::ShortcutManager as _;
+
+    #[test]
+    fn normalizes_forward_slashes_for_shell_links() {
+        assert_eq!(
+            native_path(Path::new(r"C:/Apps/MyApp/MyApp.exe")),
+            r"C:\Apps\MyApp\MyApp.exe"
+        );
+    }
 
     #[test]
     fn creates_and_deletes_shortcut() {

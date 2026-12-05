@@ -1,4 +1,4 @@
-﻿use std::path::PathBuf;
+use std::path::PathBuf;
 
 fn example_dir(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -169,5 +169,29 @@ target = "{install_dir}"
         error.contains("icon") && error.contains("not found"),
         "{error}"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn rejects_packages_with_no_matching_payload() {
+    let dir = std::env::temp_dir().join(format!("rsis-empty-payload-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let config = r#"
+[package]
+id = "com.rsis.empty.payload"
+name = "Empty"
+version = "1.0.0"
+
+[[files]]
+source = "missing/**"
+target = "{install_dir}"
+"#;
+    std::fs::write(dir.join("installer.toml"), config).unwrap();
+    let mut options = rsis_builder::BuildOptions::new(dir.join("installer.toml"));
+    options.runtime_binary = Some(fake_stub(&dir, "runtime-stub.bin"));
+    options.uninstaller_binary = Some(fake_stub(&dir, "uninstaller-stub.bin"));
+    let error = rsis_builder::build(&options).unwrap_err().to_string();
+    assert!(error.contains("no payload files matched"), "{error}");
     let _ = std::fs::remove_dir_all(&dir);
 }

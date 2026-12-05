@@ -603,16 +603,33 @@ fn create_shortcut(
         Some(dir) => Some(context.resolve_path(dir)?),
         None => target_path.parent().map(Path::to_path_buf),
     };
+    let icon = match icon {
+        Some(icon) => Some(resolve_shortcut_icon(context, icon)?),
+        None => None,
+    };
     let data = rsis_platform::ShortcutData {
         description: description.to_string(),
         target: target_path,
         arguments: context.interpolate_text(arguments)?,
         working_dir: resolved_working_dir,
-        icon: icon.map(str::to_string),
+        icon,
     };
     shortcuts.create(&shortcut_path, &data)?;
     ok(UndoRecord::CreatedShortcut {
         path: shortcut_path.to_string_lossy().to_string(),
+    })
+}
+
+fn resolve_shortcut_icon(context: &InstallContext, icon: &str) -> Result<String, RsisError> {
+    let (path, index) = match icon.rsplit_once(',') {
+        Some((path, index)) => (path, Some(index.trim())),
+        None => (icon, None),
+    };
+    let path = context.resolve_path(path)?;
+    let path = path.to_string_lossy();
+    Ok(match index {
+        Some(index) if !index.is_empty() => format!("{path},{index}"),
+        _ => path.to_string(),
     })
 }
 

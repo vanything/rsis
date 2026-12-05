@@ -1,0 +1,94 @@
+﻿[package]
+id = "com.example.myapp"
+name = "MyApp"
+version = "1.0.0"
+publisher = "My Company"
+description = "MyApp verification package"
+url = "https://example.invalid"
+
+[build]
+output = "out/MyApp-Setup.exe"
+icon = "app.ico"
+compression = "zstd"
+compression-level = 10
+
+[runtime]
+execution-level = "as-invoker"
+default-mode = "gui"
+
+[install]
+scope = "user"
+default-directory = "{local_app_data}/Programs/MyApp"
+overwrite = "if-differs"
+
+[uninstall]
+enabled = true
+
+[upgrade]
+mode = "in-place"
+same-version = "repair"
+
+[[components]]
+id = "core"
+name = "MyApp application"
+required = true
+
+[[files]]
+source = "dist/**"
+target = "{install_dir}"
+component = "core"
+exclude = ["*.pdb"]
+
+[[files]]
+source = "app.ico"
+target = "{install_dir}"
+component = "core"
+
+[[shortcuts]]
+name = "MyApp"
+description = "Launch MyApp"
+target = "{install_dir}/MyApp.exe"
+icon = "{install_dir}/app.ico"
+location = "desktop"
+
+[[shortcuts]]
+name = "MyApp"
+description = "Launch MyApp"
+target = "{install_dir}/MyApp.exe"
+icon = "{install_dir}/app.ico"
+location = "start-menu"
+
+[[registry]]
+root = "HKCU"
+key = "Software/RSIS/Examples/MyApp"
+name = "InstallPath"
+value = "{install_dir}"
+uninstall-delete = "value"
+
+[[registry]]
+root = "HKCU"
+key = "Software/RSIS/Examples/MyApp"
+name = "Version"
+value = "{version}"
+uninstall-delete = "key-if-empty"
+
+[[pages]]
+id = "welcome"
+type = "welcome"
+
+[[pages]]
+id = "directory"
+type = "directory"
+
+[[pages]]
+id = "summary"
+type = "summary"
+
+[hooks]
+post-install = ["log_installed"]
+
+[[actions]]
+id = "log_installed"
+type = "log.info"
+message = "MyApp ${version} installed to ${install_dir}"
+function = true

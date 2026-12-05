@@ -1,4 +1,4 @@
-﻿use std::collections::BTreeMap;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -58,11 +58,7 @@ pub struct BuildOutput {
 
 pub fn build(options: &BuildOptions) -> Result<BuildOutput, BuildError> {
     let config_text = std::fs::read_to_string(&options.config_path)?;
-    let config_dir = options
-        .config_path
-        .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from("."));
+    let config_dir = config_directory(&options.config_path);
     let config = parse_config(&config_text)?;
     let target = options.target.unwrap_or_else(Platform::current);
     if target != Platform::current() {
@@ -113,6 +109,7 @@ pub fn build(options: &BuildOptions) -> Result<BuildOutput, BuildError> {
 
     let mut entry_payloads: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
     let mut matched_files = 0usize;
+    let mut payload_files = 0usize;
     let mut total_uncompressed = 0u64;
     for (index, entry) in config.files.iter().enumerate() {
         if !entry.platform.is_empty() && !entry.platform.contains(&target) {
@@ -169,8 +166,16 @@ pub fn build(options: &BuildOptions) -> Result<BuildOutput, BuildError> {
             )?;
             payload_ids.push(payload_id);
             matched_files += 1;
+            payload_files += 1;
         }
         entry_payloads.insert(index as u32, payload_ids);
+    }
+
+    if !config.files.is_empty() && payload_files == 0 {
+        return Err(BuildError::Message(
+            "no payload files matched [[files]] sources; check source globs and working directory"
+                .to_string(),
+        ));
     }
 
     let uninstaller_id = writer.add_file(
@@ -283,6 +288,13 @@ fn resolve_output_path(
         std::fs::create_dir_all(parent)?;
     }
     Ok(path)
+}
+
+fn config_directory(config_path: &Path) -> PathBuf {
+    match config_path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
+        _ => PathBuf::from("."),
+    }
 }
 
 fn executable_suffix() -> &'static str {
@@ -619,4 +631,22 @@ fn expand_deploy_actions(package: &mut InstallPackage, entry_payloads: &BTreeMap
     }
     package.actions = actions;
     package.execution = execution;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::config_directory;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn bare_config_filename_uses_current_directory() {
+        assert_eq!(
+            config_directory(Path::new("installer.toml")),
+            PathBuf::from(".")
+        );
+        assert_eq!(
+            config_directory(Path::new(r"D:\work\MyApp\installer.toml")),
+            PathBuf::from(r"D:\work\MyApp")
+        );
+    }
 }

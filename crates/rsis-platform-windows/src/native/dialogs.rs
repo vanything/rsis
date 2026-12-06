@@ -1,8 +1,9 @@
 ﻿use rsis_ir::RsisError;
-use rsis_platform::{ConfirmChoice, ConfirmDialog};
+use rsis_platform::{ConfirmChoice, ConfirmDialog, MessageKind};
 use windows::Win32::UI::WindowsAndMessaging::{
-    IDNO, IDYES, MB_DEFBUTTON2, MB_DEFBUTTON3, MB_ICONQUESTION, MB_SETFOREGROUND, MB_YESNO,
-    MB_YESNOCANCEL, MessageBoxW,
+    IDNO, IDYES, MB_DEFBUTTON2, MB_DEFBUTTON3, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION,
+    MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MB_YESNO, MB_YESNOCANCEL, MESSAGEBOX_STYLE,
+    MessageBoxW,
 };
 use windows::core::PCWSTR;
 
@@ -43,6 +44,24 @@ impl ConfirmDialog for WindowsConfirmDialog {
             Ok(ConfirmChoice::No)
         } else {
             Ok(ConfirmChoice::Cancel)
+        }
+    }
+
+    fn show_message(&self, title: &str, message: &str, kind: MessageKind) {
+        let title = wide(title);
+        let message = wide(message);
+        let icon: MESSAGEBOX_STYLE = match kind {
+            MessageKind::Info => MB_ICONINFORMATION,
+            MessageKind::Warning => MB_ICONWARNING,
+            MessageKind::Error => MB_ICONERROR,
+        };
+        unsafe {
+            let _ = MessageBoxW(
+                None,
+                PCWSTR(message.as_ptr()),
+                PCWSTR(title.as_ptr()),
+                MB_OK | icon | MB_SETFOREGROUND,
+            );
         }
     }
 }

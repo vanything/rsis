@@ -49,6 +49,7 @@ feature gaps and inherited flaws.
 | `[Setup]` `PrivilegesRequired*` | `execution-level` + `scope` | adapted: least-privilege default |
 | Uninstall registry (ARP) data | automatic ARP registration (governed by `[uninstall] enabled`) | adopted (EstimatedSize, DisplayVersion, QuietUninstallString…) |
 | `/SILENT` `/VERYSILENT` `/SUPPRESSMSGBOXES` | `--passive` / `--silent` + `silent-behavior` | adapted: explicit dialog policy per action |
+| `/S` `/D=` `/LANG=` | `--silent` `--dir=` `--lang=` | adopted as case-insensitive aliases; `/D=` takes the unquoted remainder of the command line |
 | `/LOG` | always-on journal + `--log <file>` | adopted+ (journal is normative, not optional) |
 | Restart Manager | planned M2 | deferred with reboot-replace fallback |
 | SharedDLLs refcounting | planned M2 | deferred |

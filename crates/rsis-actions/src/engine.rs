@@ -28,7 +28,7 @@ pub enum EngineError {
 
 impl From<RsisError> for EngineError {
     fn from(error: RsisError) -> Self {
-        EngineError::Internal(error.to_string())
+        EngineError::Internal(error.message())
     }
 }
 
@@ -141,6 +141,11 @@ impl<'a> Engine<'a> {
         self.context.shared_files_added()
     }
 
+    /// Whether any file operation had to be scheduled for the next restart.
+    pub fn restart_required(&self) -> bool {
+        self.context.restart_required()
+    }
+
     pub fn into_transaction(self) -> Transaction {
         self.transaction
     }
@@ -245,7 +250,7 @@ impl<'a> Engine<'a> {
                         .eval(expression)
                         .map_err(|error| EngineError::Expression {
                             action: node.id.clone(),
-                            message: error.to_string(),
+                            message: error.message(),
                         })?;
                 let branch = if matches!(value, Value::Bool(true)) {
                     then_branch
@@ -265,7 +270,7 @@ impl<'a> Engine<'a> {
                         .eval(expression)
                         .map_err(|error| EngineError::Expression {
                             action: node.id.clone(),
-                            message: error.to_string(),
+                            message: error.message(),
                         })?;
                 let rendered = value.to_string();
                 let branch = cases.get(&rendered).unwrap_or(default_branch);
@@ -282,7 +287,7 @@ impl<'a> Engine<'a> {
                     .eval(items)
                     .map_err(|error| EngineError::Expression {
                         action: node.id.clone(),
-                        message: error.to_string(),
+                        message: error.message(),
                     })?;
                 let Value::List(values) = value else {
                     return Err(EngineError::Expression {
@@ -320,7 +325,7 @@ impl<'a> Engine<'a> {
                             .eval(while_expr)
                             .map_err(|error| EngineError::Expression {
                                 action: node.id.clone(),
-                                message: error.to_string(),
+                                message: error.message(),
                             })?;
                     if !matches!(value, Value::Bool(true)) {
                         break;
@@ -410,7 +415,7 @@ impl<'a> Engine<'a> {
                     self.record(node, RecordStatus::Failed, UndoRecord::None)?;
                     self.emit(EngineEvent::Failed {
                         action: node.id.clone(),
-                        message: error.to_string(),
+                        message: error.message(),
                     });
                     match &node.on_error {
                         OnError::Continue => {
@@ -422,7 +427,7 @@ impl<'a> Engine<'a> {
                         }
                         OnError::Rollback => {
                             return Err(EngineError::ManualRollback {
-                                message: error.to_string(),
+                                message: error.message(),
                             });
                         }
                         OnError::Goto(target) => {
@@ -447,7 +452,7 @@ impl<'a> Engine<'a> {
                         OnError::Abort => {
                             return Err(EngineError::Action {
                                 id: node.id.clone(),
-                                message: error.to_string(),
+                                message: error.message(),
                             });
                         }
                     }

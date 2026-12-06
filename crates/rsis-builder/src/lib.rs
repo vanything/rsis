@@ -57,7 +57,12 @@ pub struct BuildOutput {
 }
 
 pub fn build(options: &BuildOptions) -> Result<BuildOutput, BuildError> {
-    let config_text = std::fs::read_to_string(&options.config_path)?;
+    let config_text = std::fs::read_to_string(&options.config_path).map_err(|error| {
+        BuildError::Message(format!(
+            "cannot read '{}': {error}",
+            options.config_path.display()
+        ))
+    })?;
     let config_dir = config_directory(&options.config_path);
     let config = parse_config(&config_text)?;
     let target = options.target.unwrap_or_else(Platform::current);
@@ -118,7 +123,12 @@ pub fn build(options: &BuildOptions) -> Result<BuildOutput, BuildError> {
         let paths = expand_glob(&config_dir, &entry.source, &entry.exclude)?;
         let mut payload_ids = Vec::new();
         for path in paths {
-            let data = std::fs::read(&path)?;
+            let data = std::fs::read(&path).map_err(|error| {
+                BuildError::Message(format!(
+                    "cannot read payload file '{}': {error}",
+                    path.display()
+                ))
+            })?;
             let relative = relative_under(&config_dir, &entry.source, &path);
             let name = path
                 .file_name()

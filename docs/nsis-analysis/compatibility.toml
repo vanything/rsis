@@ -314,6 +314,30 @@ status = "implemented"
 rust_module = "rsis-ui::console"
 test = "rsis-ui::passive_mode_handles_all_events"
 
+[[features]]
+id = "ui.cli_switches"
+nsis = ["/S", "/D=", "/LANG="]
+inno = ["/SILENT", "/VERYSILENT", "/SUPPRESSMSGBOXES", "/PASSIVE", "/DIR=", "/COMPONENTS=", "/TASKS=", "/LANG=", "/LOG=", "/HELP", "/?"]
+status = "implemented"
+rust_module = "rsis-platform::command_line; apps/rsis-runtime::cli"
+test = "command_line unit tests; rsis-runtime cli tests; e2e::nsis_style_switches_install_an_unquoted_directory"
+
+[[features]]
+id = "install.exit_codes"
+nsis = ["SetErrorLevel"]
+inno = ["/RESTARTEXITCODE"]
+status = "implemented"
+rust_module = "apps/rsis-runtime::cli"
+test = "rsis-runtime cli tests; e2e::interrupted_transaction_is_rolled_back_on_next_start"
+
+[[features]]
+id = "install.reboot_required_notice"
+nsis = ["SetRebootFlag"]
+inno = ["/RESTARTEXITCODE"]
+status = "implemented"
+rust_module = "rsis-actions::context; apps/rsis-runtime; apps/rsis-uninstaller"
+test = "context::records_that_a_restart_is_required"
+
 # ── Packaging ─────────────────────────────────────────────────────────────
 [[features]]
 id = "package.compression_zstd"

@@ -81,15 +81,15 @@ The schema follows one rule set, applied without exceptions:
 | `output` | string | `out/<name>-Setup.exe` | Output path (relative to the config file). |
 | `compression` | `none\|zstd` | `zstd` | Payload compression. |
 | `compression-level` | int 1鈥?2 | `15` | zstd level. |
-| `icon` | path | 鈥?| `.ico` embedded as the setup/uninstaller icon; version/company resources come from `[package]`. |
+| `icon` | path | 鈥?| `.ico` embedded as the setup/uninstaller icon and the wizard icon; version/company resources come from `[package]`. Applied whenever the builder brands the stub itself (embedded stubs or `--stubs-from-source`); a stub passed with `--runtime-stub` is used unchanged. |
 | `sign` | reserved | `false` | Authenticode; not implemented in M1 (see docs/package-format.md). |
 
 ## [runtime]
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `execution-level` | `as-invoker\|highest-available\|require-administrator` | `as-invoker` | Elevation policy (Windows UAC manifest vocabulary). `require-administrator` self-elevates via UAC at startup. |
-| `default-mode` | `silent\|passive\|gui` | `silent` | Mode when no CLI flag given. `gui` opens the native Win32 wizard when the package runs interactively (Windows); `--silent`/`--passive` override it. |
+| `execution-level` | `as-invoker\|highest-available\|require-administrator` | `as-invoker` | Elevation policy (Windows UAC manifest vocabulary). `require-administrator` re-runs setup elevated through UAC at startup, waits for that run and returns its exit code (for install and uninstall alike). |
+| `default-mode` | `silent\|passive\|gui` | `silent` | Mode used when neither a mode switch nor a profile says otherwise: an explicit `--silent`/`--passive`/`--gui` wins, then the selected profile's `mode`. `gui` opens the native Win32 wizard when the package runs interactively (Windows). |
 | `allow-silent` | bool | `true` | Permit `--silent`. |
 | `allow-passive` | bool | `true` | Permit `--passive`. |
 | `allow-extract` | bool | `true` | Permit `--extract <dir>`. |
@@ -143,9 +143,10 @@ Static templates are fully expanded at compile time; templates containing
 | `close-processes` | [string] | `[]` | Process image names stopped before deleting files. |
 
 Files still in use are scheduled with `MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT)`;
-uninstall exits successfully and prints a restart-required notice (`--silent`
-suppresses it). Legacy state files without environment snapshots fall back to
-removing only the added entry.
+uninstall exits successfully and reports `restart required: …` on stdout
+(`--silent`, `--passive`) or in a dialog (started interactively). Legacy state
+files without environment snapshots fall back to removing only the added
+entry.
 
 ## [upgrade]
 
@@ -189,14 +190,14 @@ company = "Example"
 |---|---|---|---|
 | `id` | string | 鉁?| Unique. |
 | `description` | string | | |
-| `mode` | `silent\|passive` | `silent` | |
+| `mode` | `silent\|passive` | `silent` | Mode used when the profile is selected with `--profile <id>` and no mode switch is given. |
 | `scope` | `user\|machine` | from `[install]` | |
 | `components` | [string] | 鉁?| Exact component set (required components are always unioned in). |
 | `tasks` | [string] | `[]` | Task set. |
 | `directory` | path template | | Override default directory. |
 
 Selected with `--profile <id>`; CLI `--components/--tasks` take precedence
-over the profile.
+over the profile, and an explicit `--silent`/`--passive`/`--gui` over `mode`.
 
 ## [[components]]
 
@@ -293,7 +294,7 @@ and the summary reflects the live selections before installation.
 | `source` | glob | 鉁?| 鈥?| Relative to project root; `**` recurses. |
 | `target` | path template | 鉁?| `{install_dir}` | Destination directory (file names preserved). |
 | `overwrite` | `always\|never\|if-newer\|if-differs` | from `[install]` | `if-newer` uses embedded timestamp; `if-differs` uses SHA-256. |
-| `restart-replace` | bool | | `false` | If in use, schedule reboot replacement (`MoveFileExW` delayed). |
+| `restart-replace` | bool | | `false` | If in use, schedule reboot replacement (`MoveFileExW` delayed); the install then ends with `restart required: …` on stdout. |
 | `shared` | bool | | `false` | Reference-counted via `SharedDLLs`; uninstall keeps the file while other products reference it. |
 | `never-uninstall` | bool | | `false` | e.g. license files user modified. |
 | `component` | string | | | Gate on component selection. |
@@ -305,7 +306,8 @@ If a target file is locked during install/upgrade/repair, the runtime uses the
 Windows Restart Manager to close the holding applications, retries the file
 operation once, and asks Windows to restart restartable applications after commit or rollback.
 `restart-replace = true` still schedules a reboot replacement if Restart
-Manager cannot release the file.
+Manager cannot release the file. The wizard's finish page and the last line on
+stdout then say that a restart is required.
 
 ## [[shortcuts]]
 

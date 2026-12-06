@@ -123,6 +123,9 @@ impl PlatformBackend for WindowsBackend {
     }
 
     fn hide_console(&self) {
+        if !self.owns_console() {
+            return;
+        }
         unsafe {
             let console = windows::Win32::System::Console::GetConsoleWindow();
             if !console.is_invalid() {
@@ -134,7 +137,54 @@ impl PlatformBackend for WindowsBackend {
         }
     }
 
+    fn owns_console(&self) -> bool {
+        unsafe {
+            if windows::Win32::System::Console::GetConsoleWindow().is_invalid() {
+                return false;
+            }
+            // Shells share their console with every child; a console created for
+            // this process alone lists exactly one process.
+            let mut processes = [0u32; 8];
+            windows::Win32::System::Console::GetConsoleProcessList(processes.as_mut_slice()) == 1
+        }
+    }
+
+    fn raw_command_line(&self) -> Option<String> {
+        unsafe {
+            let pointer = windows::Win32::System::Environment::GetCommandLineW().0;
+            if pointer.is_null() {
+                return None;
+            }
+            let mut length = 0usize;
+            while *pointer.add(length) != 0 {
+                length += 1;
+            }
+            Some(String::from_utf16_lossy(std::slice::from_raw_parts(
+                pointer, length,
+            )))
+        }
+    }
+
     fn elevation(&self) -> &dyn rsis_platform::Elevation {
         &self.elevation
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WindowsBackend;
+    use rsis_platform::PlatformBackend;
+
+    #[test]
+    fn raw_command_line_starts_with_the_program() {
+        let raw = WindowsBackend::new().raw_command_line().unwrap();
+        assert!(raw.contains("rsis_platform_windows"), "{raw}");
+    }
+
+    #[test]
+    fn console_helpers_do_not_panic() {
+        let backend = WindowsBackend::new();
+        backend.hide_console();
+        let _ = backend.owns_console();
     }
 }

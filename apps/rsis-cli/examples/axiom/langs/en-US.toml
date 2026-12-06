@@ -1,6 +1,0 @@
-install.start = "Installing Axiom"
-install.done = "Axiom installation complete"
-install.failed = "Axiom installation failed"
-uninstall.start = "Uninstalling Axiom"
-uninstall.done = "Axiom uninstallation complete"
-recovery.rollback = "Recovering previous Axiom installation"

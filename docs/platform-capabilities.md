@@ -51,9 +51,11 @@ pub enum ExecutionLevel { AsInvoker, HighestAvailable, RequireAdmin }
 pub enum Scope { User, Machine }   // install scope
 ```
 
-- `[runtime] execution-level = "require-administrator"` 鈫?runtime checks token
-  membership; unelevated start re-launches itself elevated via
-  `ShellExecuteExW` (verb `runas`) and exits.
+- `[runtime] execution-level = "require-administrator"` → runtime checks token
+  membership; an unelevated start re-runs itself elevated via
+  `ShellExecuteExW` (verb `runas`), waits for that run and exits with its exit
+  code. The uninstaller does the same, so `setup.exe --uninstall --silent` and
+  `QuietUninstallString` also work for machine-wide packages.
 - `[install] scope = "machine"` implies admin; user + machine registry root
   mismatches are **compile errors** (`HKLM` under `scope = "user"` without
   `execution_level` that permits it).
@@ -75,6 +77,8 @@ pub enum Scope { User, Machine }   // install scope
 | Known folders | `SHGetKnownFolderPath` (no legacy `%var%` expansion for security paths) |
 | Registry | `RegCreateKeyExW`/`RegSetValueExW`/`RegQueryValueExW`/`RegDeleteKeyExW`; `[install] registry-view` maps to `KEY_WOW64_32KEY`/`KEY_WOW64_64KEY` (NSIS `SetRegView` parity) |
 | Encoding | UTF-16 (`PCWSTR`) everywhere; no ANSI calls |
+| Console | Setup and uninstaller are console programs: results on stdout, progress and diagnostics on stderr. `hide_console` hides a console only when the process owns it alone (started from Explorer) and leaves a shell's window alone |
+| Command line | `rsis-platform::command_line` folds Windows-style `/SWITCH` aliases (NSIS, Inno Setup) into the canonical `--kebab-case` switches; the raw command line (`GetCommandLineW`) resolves the NSIS form `/D=<path with spaces>` |
 | Long paths | `\\?\` prefix on all path normalization |
 
 ## Linux implementation notes (M1 scope)

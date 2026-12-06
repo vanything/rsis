@@ -4,6 +4,7 @@ use super::wide::{wide, wide_path};
 use rsis_ir::RsisError;
 use rsis_platform::ProcessLaunch;
 use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0, WAIT_TIMEOUT};
+use windows::Win32::System::Console::GetConsoleCP;
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -20,11 +21,11 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 #[derive(Clone, Copy, Debug)]
 pub struct WindowsProcess;
 
-impl rsis_platform::ProcessManager for WindowsProcess {
-    fn start(&self, launch: &ProcessLaunch) -> Result<i64, RsisError> {
+impl WindowsProcess {
+    fn spawn(&self, launch: &ProcessLaunch, creation_flags: u32) -> Result<i64, RsisError> {
         let mut command = std::process::Command::new(&launch.exe);
         use std::os::windows::process::CommandExt;
-        command.creation_flags(CREATE_NO_WINDOW);
+        command.creation_flags(creation_flags);
         if !launch.arguments.trim().is_empty() {
             command.raw_arg(launch.arguments.as_str());
         }
@@ -32,38 +33,49 @@ impl rsis_platform::ProcessManager for WindowsProcess {
             command.current_dir(working_dir);
         }
         if !launch.wait {
-            command.spawn().map(|_| 0).map_err(|error| {
+            return command.spawn().map(|_| 0).map_err(|error| {
                 RsisError::Execution(format!("failed to start {}: {error}", launch.exe.display()))
-            })
-        } else {
-            let timeout = launch.timeout_ms.map(Duration::from_millis);
-            let mut child = command.spawn().map_err(|error| {
-                RsisError::Execution(format!("failed to start {}: {error}", launch.exe.display()))
-            })?;
-            let deadline = timeout.map(|timeout| std::time::Instant::now() + timeout);
-            loop {
-                match child.try_wait().map_err(|error| {
-                    RsisError::Execution(format!("wait for {}: {error}", launch.exe.display()))
-                })? {
-                    Some(status) => {
-                        return Ok(status.code().map(|code| code as i64).unwrap_or(-1));
+            });
+        }
+        let timeout = launch.timeout_ms.map(Duration::from_millis);
+        let mut child = command.spawn().map_err(|error| {
+            RsisError::Execution(format!("failed to start {}: {error}", launch.exe.display()))
+        })?;
+        let deadline = timeout.map(|timeout| std::time::Instant::now() + timeout);
+        loop {
+            match child.try_wait().map_err(|error| {
+                RsisError::Execution(format!("wait for {}: {error}", launch.exe.display()))
+            })? {
+                Some(status) => {
+                    return Ok(status.code().map(|code| code as i64).unwrap_or(-1));
+                }
+                None => {
+                    if let Some(deadline) = deadline
+                        && std::time::Instant::now() >= deadline
+                    {
+                        let _ = child.kill();
+                        return Err(RsisError::Execution(format!(
+                            "process {} timed out after {}ms",
+                            launch.exe.display(),
+                            timeout.map(|t| t.as_millis()).unwrap_or_default()
+                        )));
                     }
-                    None => {
-                        if let Some(deadline) = deadline
-                            && std::time::Instant::now() >= deadline
-                        {
-                            let _ = child.kill();
-                            return Err(RsisError::Execution(format!(
-                                "process {} timed out after {}ms",
-                                launch.exe.display(),
-                                timeout.map(|t| t.as_millis()).unwrap_or_default()
-                            )));
-                        }
-                        std::thread::sleep(Duration::from_millis(25));
-                    }
+                    std::thread::sleep(Duration::from_millis(25));
                 }
             }
         }
+    }
+}
+
+impl rsis_platform::ProcessManager for WindowsProcess {
+    fn start(&self, launch: &ProcessLaunch) -> Result<i64, RsisError> {
+        self.spawn(launch, CREATE_NO_WINDOW)
+    }
+
+    fn start_attached(&self, launch: &ProcessLaunch) -> Result<i64, RsisError> {
+        // Share this process's console when there is one, otherwise stay windowless.
+        let attached = unsafe { GetConsoleCP() != 0 };
+        self.spawn(launch, if attached { 0 } else { CREATE_NO_WINDOW })
     }
 
     fn pids_by_image_name(&self, image_name: &str) -> Result<Vec<u32>, RsisError> {

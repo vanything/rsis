@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -61,9 +61,19 @@ pub struct InstallContext<'a> {
     pub lock_sessions: RefCell<Vec<Box<dyn FileLockSession>>>,
     pub previous_shared: BTreeSet<String>,
     pub shared_added: RefCell<Vec<String>>,
+    pub restart_required: Cell<bool>,
 }
 
 impl<'a> InstallContext<'a> {
+    /// Records that a file operation was deferred to the next restart.
+    pub fn mark_restart_required(&self) {
+        self.restart_required.set(true);
+    }
+
+    pub fn restart_required(&self) -> bool {
+        self.restart_required.get()
+    }
+
     pub fn record_environment_before(&self, scope: Scope, name: &str, value: Option<String>) {
         let mut snapshots = self.environment_before.borrow_mut();
         if !snapshots
@@ -282,11 +292,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn interpolates_templates_and_variables() {
-        let package = default_package();
-        let mut context = InstallContext {
-            package: &package,
+    fn test_context(package: &InstallPackage) -> InstallContext<'_> {
+        InstallContext {
+            package,
             mode: RunMode::Install,
             install_dir: PathBuf::from(r"C:\Apps\Ctx"),
             scope: Scope::User,
@@ -301,7 +309,14 @@ mod tests {
             lock_sessions: Default::default(),
             previous_shared: Default::default(),
             shared_added: Default::default(),
-        };
+            restart_required: Default::default(),
+        }
+    }
+
+    #[test]
+    fn interpolates_templates_and_variables() {
+        let package = default_package();
+        let mut context = test_context(&package);
         context.set_var("greeting", Value::Str("hello".to_string()));
         assert_eq!(
             context
@@ -320,47 +335,24 @@ mod tests {
     #[test]
     fn rejects_unknown_template_variable() {
         let package = default_package();
-        let context = InstallContext {
-            package: &package,
-            mode: RunMode::Install,
-            install_dir: PathBuf::from(r"C:\Apps\Ctx"),
-            scope: Scope::User,
-            variables: Context::new(),
-            selected_components: BTreeSet::new(),
-            selected_tasks: BTreeSet::new(),
-            journal_dir: PathBuf::from(r"C:\Apps\Ctx\.rsis"),
-            backend: backend(),
-            payload: &NoPayload,
-            environment_before: Default::default(),
-            repair: false,
-            lock_sessions: Default::default(),
-            previous_shared: Default::default(),
-            shared_added: Default::default(),
-        };
+        let context = test_context(&package);
         assert!(context.interpolate_text("{bogus}").is_err());
     }
 
     #[test]
     fn rejects_parent_dir_escapes() {
         let package = default_package();
-        let context = InstallContext {
-            package: &package,
-            mode: RunMode::Install,
-            install_dir: PathBuf::from(r"C:\Apps\Ctx"),
-            scope: Scope::User,
-            variables: Context::new(),
-            selected_components: BTreeSet::new(),
-            selected_tasks: BTreeSet::new(),
-            journal_dir: PathBuf::from(r"C:\Apps\Ctx\.rsis"),
-            backend: backend(),
-            payload: &NoPayload,
-            environment_before: Default::default(),
-            repair: false,
-            lock_sessions: Default::default(),
-            previous_shared: Default::default(),
-            shared_added: Default::default(),
-        };
+        let context = test_context(&package);
         assert!(context.resolve_path(r"{install_dir}\..\evil").is_err());
         assert!(context.resolve_path(r"{install_dir}\bin").is_ok());
+    }
+
+    #[test]
+    fn records_that_a_restart_is_required() {
+        let package = default_package();
+        let context = test_context(&package);
+        assert!(!context.restart_required());
+        context.mark_restart_required();
+        assert!(context.restart_required());
     }
 }

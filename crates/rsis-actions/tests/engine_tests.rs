@@ -231,6 +231,7 @@ impl Harness {
             lock_sessions: Default::default(),
             previous_shared: Default::default(),
             shared_added: Default::default(),
+            restart_required: Default::default(),
         };
         let mut events: Box<dyn FnMut(EngineEvent)> = Box::new(|_event| {});
         let mut engine = Engine::new(context, transaction, events.as_mut());
@@ -725,6 +726,7 @@ fn make_context_with_backend<'a>(
         lock_sessions: Default::default(),
         previous_shared: Default::default(),
         shared_added: Default::default(),
+        restart_required: Default::default(),
     }
 }
 

@@ -1,12 +1,14 @@
+mod cli;
+
 use std::cell::RefCell;
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, TryRecvError};
 
-use clap::Parser;
 use rsis_actions::context::{InstallContext, PayloadInfo, PayloadSource, RunMode};
 use rsis_actions::engine::{Engine, EngineError, EngineEvent};
 use rsis_ir::manifest::InstallPackage;
@@ -14,88 +16,82 @@ use rsis_ir::types::{EnvironmentSnapshot, ExecutionLevel, InstallMode, PageType,
 use rsis_ir::{Platform, RsisError};
 use rsis_package::{PackageReader, SpecialEntries};
 use rsis_platform::ui::{WizardCommand, WizardEvent, WizardSurface};
-use rsis_platform::{ConfirmChoice, PlatformBackend, RegistryData};
+use rsis_platform::{ConfirmChoice, PlatformBackend, ProcessLaunch, RegistryData};
 use rsis_transaction::{InstallState, RecordStatus, Transaction, UndoRecord};
 use rsis_ui::wizard::{WizardController, WizardStep};
 use rsis_ui::{ConsoleUi, InstallerEvent, Ui, UiMode};
 use rsis_workflow::{Context as VariableContext, Value};
 use std::collections::BTreeMap;
 
-#[derive(Parser, Debug)]
-#[command(name = "rsis-runtime", disable_version_flag = true)]
-struct Args {
-    #[arg(long)]
-    silent: bool,
-    #[arg(long)]
-    passive: bool,
-    #[arg(long)]
-    gui: bool,
-    #[arg(long)]
-    dir: Option<PathBuf>,
-    #[arg(long, value_delimiter = ',')]
-    components: Option<Vec<String>>,
-    #[arg(long, value_delimiter = ',')]
-    tasks: Option<Vec<String>>,
-    #[arg(long)]
-    profile: Option<String>,
-    #[arg(long)]
-    extract: Option<PathBuf>,
-    #[arg(long)]
-    uninstall: bool,
-    #[arg(long)]
-    repair: bool,
-    #[arg(long)]
-    lang: Option<String>,
-    #[arg(long)]
-    log: Option<PathBuf>,
-}
+use cli::Args;
 
-fn normalized_args() -> Vec<String> {
-    std::env::args()
-        .enumerate()
-        .map(|(index, argument)| {
-            if index == 0 {
-                return argument;
-            }
-            let lower = argument.to_ascii_lowercase();
-            match lower.as_str() {
-                "/s" | "/silent" | "/verysilent" | "/suppressmsgboxes" => "--silent".to_string(),
-                "/passive" => "--passive".to_string(),
-                "/uninstall" => "--uninstall".to_string(),
-                "/repair" => "--repair".to_string(),
-                _ if lower.starts_with("/d=") => {
-                    format!("--dir={}", &argument[3..])
-                }
-                _ if lower.starts_with("/log=") => {
-                    format!("--log={}", &argument[5..])
-                }
-                _ => argument,
-            }
-        })
-        .collect()
-}
+const RESTART_REQUIRED_INSTALL: &str =
+    "restart required: some files were in use and will be replaced after the next restart";
 
 fn main() -> ExitCode {
-    let args = Args::parse_from(normalized_args());
-    match run(args) {
+    let backend = rsis_actions::backend();
+    let switches = cli::switches(backend);
+    let program = std::env::args_os().next().unwrap_or_default();
+    let loaded = load_package();
+    let args = match cli::parse(
+        program,
+        switches.iter().cloned(),
+        loaded.as_ref().ok().map(|reader| reader.manifest()),
+    ) {
+        Ok(args) => args,
+        Err(error) => {
+            // Help and version go to stdout with exit code 0, usage errors to stderr with 2.
+            let code = if error.use_stderr() {
+                cli::exit_code::USAGE
+            } else {
+                cli::exit_code::SUCCESS
+            };
+            let _ = error.print();
+            return ExitCode::from(code);
+        }
+    };
+    // Silent and passive runs never open a dialog; otherwise people who started
+    // setup from Explorer, or asked for the wizard, get to see what went wrong.
+    let interactive = !args.silent && !args.passive && (args.gui || backend.owns_console());
+    let reader = match loaded {
+        Ok(reader) => reader,
+        Err(error) => {
+            cli::report_error(backend, "RSIS setup", &error.message(), interactive);
+            return ExitCode::from(cli::exit_code::FAILURE);
+        }
+    };
+    let title = reader.manifest().package.metadata.name.clone();
+    match run(reader, args, &switches) {
         Ok(code) => code,
         Err(error) => {
-            eprintln!("error: {error}");
-            ExitCode::from(1)
+            cli::report_error(backend, &title, &error.message(), interactive);
+            ExitCode::from(cli::exit_code::FAILURE)
         }
     }
 }
 
-fn run(mut args: Args) -> Result<ExitCode, RsisError> {
-    let backend = rsis_actions::backend();
+/// Opens the package this executable carries. Help and version output must
+/// work even for a damaged package, so callers decide when this is fatal.
+fn load_package() -> Result<PackageReader, RsisError> {
     let exe = std::env::current_exe().map_err(|error| {
-        RsisError::Execution(format!("cannot locate setup executable: {error}"))
+        RsisError::Execution(format!("cannot locate the setup executable: {error}"))
     })?;
-    let mut reader = PackageReader::open(&exe).map_err(|error| {
-        RsisError::Package(format!(
-            "this executable is not an RSIS setup package ({error})"
-        ))
-    })?;
+    PackageReader::open(&exe).map_err(|error| match &error {
+        RsisError::Package(message) if message.starts_with("missing RSIS package footer") => {
+            RsisError::Package(format!(
+                "this executable is not an RSIS setup package ({message})"
+            ))
+        }
+        _ => error,
+    })
+}
+
+fn run(
+    mut reader: PackageReader,
+    mut args: Args,
+    switches: &[OsString],
+) -> Result<ExitCode, RsisError> {
+    let backend = rsis_actions::backend();
     let package = reader.manifest().package.clone();
     let special = reader.manifest().special.clone();
 
@@ -124,16 +120,22 @@ fn run(mut args: Args) -> Result<ExitCode, RsisError> {
     if let Some(destination) = args.extract {
         if !package.runtime.allow_extract {
             return Err(RsisError::Execution(
-                "extraction is disabled for this package".to_string(),
+                "extraction is disabled for this package ([runtime] allow-extract = false)"
+                    .to_string(),
             ));
         }
         let written = reader.extract_to(&destination)?;
-        println!(
+        cli::stdout_line(&format!(
             "extracted {} file(s) to {}",
             written.len(),
             destination.display()
-        );
-        return Ok(ExitCode::SUCCESS);
+        ));
+        return Ok(ExitCode::from(cli::exit_code::SUCCESS));
+    }
+
+    // Nothing below may touch the system unelevated, so this comes first.
+    if let Some(code) = ensure_elevation(backend, &package, switches, args.passive)? {
+        return Ok(code);
     }
 
     let profile = match &args.profile {
@@ -141,7 +143,7 @@ fn run(mut args: Args) -> Result<ExitCode, RsisError> {
             package
                 .profile(id)
                 .cloned()
-                .ok_or_else(|| RsisError::Config(format!("unknown profile '{id}'")))?,
+                .ok_or_else(|| unknown_id("profile", id, profile_ids(&package)))?,
         ),
         None => None,
     };
@@ -168,18 +170,19 @@ fn run(mut args: Args) -> Result<ExitCode, RsisError> {
             rsis_transaction::rollback_journal_dir(&journal_dir, backend)?;
             let active = rsis_transaction::journal_base(&base).join("active.json");
             let _ = std::fs::remove_file(active);
-            eprintln!(
-                "recovered from a previous interrupted installation; changes were rolled back"
+            cli::stderr_line(
+                "an earlier installation was interrupted; its changes were rolled back and \
+                 nothing was installed. Run setup again to install",
             );
-            return Ok(ExitCode::from(2));
+            return Ok(ExitCode::from(cli::exit_code::RECOVERED));
         }
     }
 
     if args.uninstall {
-        return run_embedded_uninstaller(backend, &base, &args);
+        return run_embedded_uninstaller(backend, &package, &base, &args);
     }
 
-    let mode = resolve_mode(&package, &args)?;
+    let mode = cli::resolve_mode(&package, profile.as_ref(), &args)?;
     let mut console_ui = if mode == InstallMode::Gui {
         None
     } else {
@@ -190,9 +193,6 @@ fn run(mut args: Args) -> Result<ExitCode, RsisError> {
         }))
     };
 
-    if !ensure_elevation(backend, &package)? {
-        return Ok(ExitCode::SUCCESS);
-    }
     if mode == InstallMode::Gui {
         backend.hide_console();
     }
@@ -215,11 +215,11 @@ fn run(mut args: Args) -> Result<ExitCode, RsisError> {
                                 ),
                             });
                         }
-                        return Ok(ExitCode::SUCCESS);
+                        return Ok(ExitCode::from(cli::exit_code::SUCCESS));
                     }
                     rsis_ir::types::SameVersionPolicy::Fail => {
                         return Err(RsisError::Execution(format!(
-                            "version {} is already installed (same_version = \"error\")",
+                            "version {} is already installed ([upgrade] same-version = \"fail\")",
                             existing.version
                         )));
                     }
@@ -241,7 +241,9 @@ fn run(mut args: Args) -> Result<ExitCode, RsisError> {
                                     state = None;
                                     repair = false;
                                 }
-                                ConfirmChoice::Cancel => return Ok(ExitCode::from(1)),
+                                ConfirmChoice::Cancel => {
+                                    return Ok(ExitCode::from(cli::exit_code::FAILURE));
+                                }
                             }
                         } else {
                             repair = true;
@@ -317,7 +319,7 @@ fn run(mut args: Args) -> Result<ExitCode, RsisError> {
                     }
                     WizardStep::Cancel | WizardStep::Close => {
                         surface.close();
-                        return Ok(ExitCode::from(1));
+                        return Ok(ExitCode::from(cli::exit_code::FAILURE));
                     }
                 },
             }
@@ -349,12 +351,17 @@ fn run(mut args: Args) -> Result<ExitCode, RsisError> {
         .map(Path::to_path_buf)
         .ok_or_else(|| RsisError::Execution("invalid journal path".to_string()))?;
 
-    let mut runtime_ui = match wizard_session {
-        Some((surface, controller)) => RuntimeUi::Wizard {
+    let mut runtime_ui = match (wizard_session, console_ui.take()) {
+        (Some((surface, controller)), _) => RuntimeUi::Wizard {
             surface,
             controller,
         },
-        None => RuntimeUi::Console(console_ui.take().expect("console ui")),
+        (None, Some(console)) => RuntimeUi::Console(console),
+        (None, None) => {
+            return Err(RsisError::Execution(
+                "no frontend is available for this installation".to_string(),
+            ));
+        }
     };
 
     let finish_name = package.metadata.name.clone();
@@ -444,6 +451,9 @@ fn run(mut args: Args) -> Result<ExitCode, RsisError> {
             .clone()
             .unwrap_or_else(|| "installation failed".to_string())
     };
+    if done.restart_required {
+        ui_log.push(RESTART_REQUIRED_INSTALL.to_string());
+    }
     ui_log.push(finish_message.clone());
     write_logs(&base, &args.log, &ui_log, done.success);
 
@@ -474,8 +484,13 @@ fn run(mut args: Args) -> Result<ExitCode, RsisError> {
         let message = if done.cancelled {
             "Installation was cancelled. Changes were rolled back.".to_string()
         } else if done.success {
+            let restart = if done.restart_required {
+                "\n\nA restart is required to complete the installation."
+            } else {
+                ""
+            };
             format!(
-                "Setup has finished installing {} on your computer.\n\nClick Close to exit.",
+                "Setup has finished installing {} on your computer.{restart}\n\nClick Close to exit.",
                 finish_name
             )
         } else {
@@ -493,6 +508,9 @@ fn run(mut args: Args) -> Result<ExitCode, RsisError> {
     } else if let Some(message) = &done.error {
         runtime_ui.emit(InstallerEvent::Error(message.clone()));
     } else {
+        if done.restart_required {
+            cli::stdout_line(RESTART_REQUIRED_INSTALL);
+        }
         runtime_ui.emit(InstallerEvent::Finished {
             success: true,
             message: finish_message.clone(),
@@ -502,7 +520,7 @@ fn run(mut args: Args) -> Result<ExitCode, RsisError> {
     if let Some(error) = done.error {
         Err(RsisError::Execution(error))
     } else {
-        Ok(ExitCode::SUCCESS)
+        Ok(ExitCode::from(cli::exit_code::SUCCESS))
     }
 }
 
@@ -516,75 +534,85 @@ fn wait_wizard_close(surface: &mut dyn WizardSurface) {
         }
     }
 }
-fn resolve_mode(package: &InstallPackage, args: &Args) -> Result<InstallMode, RsisError> {
-    if args.silent {
-        if !package.runtime.allow_silent {
-            return Err(RsisError::Execution(
-                "silent mode is disabled for this package".to_string(),
-            ));
-        }
-        return Ok(InstallMode::Silent);
-    }
-    if args.passive {
-        if !package.runtime.allow_passive {
-            return Err(RsisError::Execution(
-                "passive mode is disabled for this package".to_string(),
-            ));
-        }
-        return Ok(InstallMode::Passive);
-    }
-    if args.gui {
-        return Ok(InstallMode::Gui);
-    }
-    Ok(package.runtime.default_mode)
-}
 
+/// Re-runs setup elevated when the package requires administrator rights.
+/// Returns the exit code to propagate when the elevated run did the work.
 fn ensure_elevation(
     backend: &dyn PlatformBackend,
     package: &InstallPackage,
-) -> Result<bool, RsisError> {
+    switches: &[OsString],
+    visible: bool,
+) -> Result<Option<ExitCode>, RsisError> {
     if package.runtime.execution_level == ExecutionLevel::RequireAdministrator
         && !backend.elevation().is_elevated()
     {
-        let arguments: Vec<String> = std::env::args().skip(1).collect();
-        backend.elevation().self_elevate(&arguments)?;
-        return Ok(false);
+        backend.hide_console();
+        let code = backend.elevation().self_elevate(switches, visible)?;
+        return Ok(Some(ExitCode::from(code.clamp(0, 255) as u8)));
     }
-    Ok(true)
+    Ok(None)
 }
 
 fn run_embedded_uninstaller(
     backend: &dyn PlatformBackend,
+    package: &InstallPackage,
     base: &Path,
     args: &Args,
 ) -> Result<ExitCode, RsisError> {
-    let state = InstallState::read(base)?.ok_or_else(|| {
-        RsisError::Execution("no install state found for this package".to_string())
-    })?;
+    if !package.uninstall.enabled {
+        return Err(RsisError::Execution(
+            "this package was built with [uninstall] enabled = false and cannot be uninstalled"
+                .to_string(),
+        ));
+    }
+    let state = InstallState::read(base)?
+        .ok_or_else(|| RsisError::Execution("this package is not installed".to_string()))?;
     let install_dir = PathBuf::from(&state.install_dir);
     let uninstaller = install_dir.join(".rsis").join(uninstaller_binary_name());
     if !uninstaller.is_file() {
         return Err(RsisError::Execution(format!(
-            "embedded uninstaller not found at {}",
+            "the uninstaller is missing at {}",
             uninstaller.display()
         )));
     }
-    let mut arguments = String::new();
-    if args.silent {
-        arguments.push_str("--silent ");
-    }
-    if args.passive {
-        arguments.push_str("--passive ");
-    }
-    let launch = rsis_platform::ProcessLaunch {
+    // Without a mode switch the uninstaller asks for confirmation itself.
+    let mode = if args.passive {
+        "--passive"
+    } else if args.silent {
+        "--silent"
+    } else {
+        ""
+    };
+    let launch = ProcessLaunch {
         exe: uninstaller,
-        arguments: arguments.trim().to_string(),
+        arguments: mode.to_string(),
         working_dir: Some(std::env::temp_dir()),
         wait: true,
         timeout_ms: None,
     };
-    let code = backend.process().start(&launch)?;
+    let code = backend.process().start_attached(&launch)?;
     Ok(ExitCode::from(code.clamp(0, 255) as u8))
+}
+
+/// The error for an id that the package does not know, naming the known ones.
+fn unknown_id(what: &str, id: &str, mut known: Vec<String>) -> RsisError {
+    known.sort();
+    if known.is_empty() {
+        RsisError::Execution(format!("this package defines no {what}"))
+    } else {
+        RsisError::Execution(format!(
+            "unknown {what} '{id}' (available: {})",
+            known.join(", ")
+        ))
+    }
+}
+
+fn profile_ids(package: &InstallPackage) -> Vec<String> {
+    package
+        .profiles
+        .iter()
+        .map(|profile| profile.id.clone())
+        .collect()
 }
 
 fn uninstall_existing(backend: &dyn PlatformBackend, install_dir: &str) -> Result<(), RsisError> {
@@ -592,7 +620,7 @@ fn uninstall_existing(backend: &dyn PlatformBackend, install_dir: &str) -> Resul
     let uninstaller = install_dir.join(".rsis").join(uninstaller_binary_name());
     if !uninstaller.is_file() {
         return Err(RsisError::Execution(format!(
-            "embedded uninstaller not found at {}",
+            "the uninstaller is missing at {}",
             uninstaller.display()
         )));
     }
@@ -702,7 +730,8 @@ fn resolve_install_dir(
     if let Some(dir) = &args.dir {
         if !package.install.allow_directory_override {
             return Err(RsisError::Execution(
-                "--dir is not allowed for this package".to_string(),
+                "--dir is not allowed for this package ([install] allow-directory-override = false)"
+                    .to_string(),
             ));
         }
         return Ok(normalize_install_dir(dir.clone()));
@@ -806,12 +835,18 @@ fn resolve_selection(
     };
     for id in &components {
         if package.component(id).is_none() {
-            return Err(RsisError::Execution(format!("unknown component '{id}'")));
+            let known = package
+                .components
+                .iter()
+                .map(|component| component.id.clone())
+                .collect();
+            return Err(unknown_id("component", id, known));
         }
     }
     for id in &tasks {
         if package.task(id).is_none() {
-            return Err(RsisError::Execution(format!("unknown task '{id}'")));
+            let known = package.tasks.iter().map(|task| task.id.clone()).collect();
+            return Err(unknown_id("task", id, known));
         }
     }
     for component in &package.components {
@@ -1004,6 +1039,7 @@ struct InstallDone {
     success: bool,
     error: Option<String>,
     cancelled: bool,
+    restart_required: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1042,6 +1078,7 @@ fn run_install_worker(
         lock_sessions: Default::default(),
         previous_shared: previous_shared.iter().cloned().collect(),
         shared_added: Default::default(),
+        restart_required: Default::default(),
     };
     let mut events = |event: EngineEvent| {
         let _ = sender.send(InstallMsg::Event(event));
@@ -1050,6 +1087,7 @@ fn run_install_worker(
     engine.set_cancel_flag(cancel);
     let run_result = engine.run();
     let lock_sessions = engine.take_lock_sessions();
+    let restart_required = engine.restart_required();
 
     let mut error: Option<String> = None;
     let mut cancelled = false;
@@ -1082,9 +1120,9 @@ fn run_install_worker(
                     }
                 },
                 Err(commit_error) => {
-                    let text = commit_error.to_string();
+                    let text = commit_error.message();
                     if let Err(rollback_error) = tx.rollback(backend) {
-                        eprintln!("rollback failed: {rollback_error}");
+                        cli::stderr_line(&format!("rollback failed: {}", rollback_error.message()));
                     }
                     error = Some(text);
                     false
@@ -1108,7 +1146,7 @@ fn run_install_worker(
             };
             cancelled = is_cancel;
             if let Err(rollback_error) = tx.rollback(backend) {
-                eprintln!("rollback failed: {rollback_error}");
+                cli::stderr_line(&format!("rollback failed: {}", rollback_error.message()));
             }
             error = Some(text);
             false
@@ -1116,13 +1154,17 @@ fn run_install_worker(
     };
     for mut session in lock_sessions {
         if let Err(error) = session.restart() {
-            eprintln!("could not restart closed applications: {error}");
+            cli::stderr_line(&format!(
+                "could not restart closed applications: {}",
+                error.message()
+            ));
         }
     }
     let _ = sender.send(InstallMsg::Done(InstallDone {
         success,
         error,
         cancelled,
+        restart_required,
     }));
 }
 fn merged_shared_files(added: &[String], previous: &[String]) -> Vec<String> {

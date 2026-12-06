@@ -14,8 +14,8 @@ rsis-compiler = { workspace = true }
 rsis-package = { workspace = true }
 rsis-builder = { workspace = true }
 clap = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
 rsis-transaction = { workspace = true }
-serde_json = { workspace = true }

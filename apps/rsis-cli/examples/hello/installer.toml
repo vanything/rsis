@@ -7,6 +7,7 @@ description = "Installs a real Win32 executable built with rustc"
 
 [build]
 compression = "zstd"
+icon = "app.ico"
 
 [runtime]
 execution-level = "as-invoker"
@@ -29,10 +30,15 @@ source = "app/**"
 target = "{install_dir}"
 exclude = ["*.pdb"]
 
+[[files]]
+source = "app.ico"
+target = "{install_dir}"
+
 [[shortcuts]]
 name = "RSIS Hello"
 description = "RSIS Hello demo application"
 target = "{install_dir}/hello.exe"
+icon = "{install_dir}/app.ico,0"
 location = "desktop"
 
 [[registry]]

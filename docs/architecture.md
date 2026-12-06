@@ -109,6 +109,36 @@ Standalone: reads the embedded manifest + install state from
 uninstall policies (`uninstall-delete`), preserves user data, removes the ARP
 key and the install directory. Never needs the original Setup.exe or network.
 
+### Command-line contract
+
+`rsis`, the setup runtime and the uninstaller follow one set of rules, so that
+scripts can treat them alike (the user-facing reference is the CLI section of
+`README.md`):
+
+- Switches are `--kebab-case` and each has a one-line description in
+  `-h/--help`; `-V/--version` prints `<name> <version>`. A setup package names
+  its own product and lists the component, task, profile and language ids it
+  offers; unknown ids are usage errors.
+- `rsis-platform::command_line` folds Windows-style aliases (`/S`, `/SILENT`,
+  `/D=` …) into the canonical switches before the argument parser runs. On
+  Windows the raw command line resolves the NSIS form `/D=<unquoted path>`.
+- Switches that do not belong together (`--silent --passive`,
+  `--uninstall --dir`, `--extract` with anything else) are usage errors,
+  caught before anything touches the system.
+- Exit codes: `0` success, `1` failure (rolled back or cancelled), `2` usage
+  error, `3` an interrupted earlier installation was rolled back and nothing
+  was installed.
+- Results go to stdout, progress and diagnostics to stderr. Writing is
+  best-effort: a process without a console must still exit with its real code.
+  Fatal errors also appear in a dialog for people who started setup from
+  Explorer or asked for the wizard.
+- The mode is the first that applies: an explicit switch, the selected
+  profile's `mode`, `[runtime] default-mode`.
+- `require-administrator` packages re-run themselves elevated, wait for that
+  run and return its exit code, on install and on uninstall.
+- File operations deferred to the next restart (`restart-replace`) end the run
+  with `restart required: …` on stdout.
+
 ## Static sections and hooks
 
 Declarative sections are compiled into an ordered action list:
@@ -148,9 +178,11 @@ rsis-ir 鈹€鈹€鈻?rsis-config 鈹€鈹€鈻?rsis-compiler 鈹€鈹€�
   upgrades).
 - `rsis-package`: RPK container read/write, integrity, safe extraction.
 - `rsis-platform*`: capability traits; windows real, macos/linux skeleton
-  (compile everywhere via `cfg` + stub fallback).
+  (compile everywhere via `cfg` + stub fallback). Also owns the shared command
+  line normalization (`rsis-platform::command_line`).
 - `rsis-builder`: package assembly pipeline (library; invoked by `rsis-cli`).
-- `rsis-ui`: `InstallerEvent` + console frontend (GUI milestone later).
+- `rsis-ui`: `InstallerEvent`, the console frontend (results on stdout,
+  progress on stderr) and the wizard controller.
 - `rsis-language`: language tables (en-US, zh-CN).
 
 ## Core IR types (rsis-ir)
@@ -194,5 +226,5 @@ compile-time bound and never serialized.
 | D5 | WAL journal + undo records | Crash-safe rollback and resume; uninstall independent of package |
 | D6 | Inno Setup-inspired per-entry `uninstall-delete` policies | Precise, predictable uninstall beyond "whatever the journal recorded" |
 | D7 | Size-optimized release profile, static Win32 linkage | Small single-file setups; no redistributables |
-| D8 | Self-elevation (ShellExecuteEx `runas`) instead of UAC manifests | Keeps one stub binary; elevation is a runtime decision |
+| D8 | Self-elevation (ShellExecuteEx `runas`) instead of UAC manifests | Keeps one stub binary; elevation is a runtime decision. The launcher waits for the elevated run and returns its exit code, so scripts see the real result |
 | D9 | TOML-native config: tables/arrays-of-tables, native value types, literal strings, inline tables for parameterized policies; no macros | Leverages TOML (and its serde model) instead of imitating NSIS's stringly script; only the capability set references NSIS |

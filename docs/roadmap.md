@@ -17,7 +17,7 @@ Deliverables:
 - Transaction: WAL journal, rollback, crash recovery on next start.
 - Embedded standalone uninstaller; ARP (Add/Remove Programs) registration.
 - Upgrade: in-place, version-compare, downgrade policy, process close.
-- Examples: `basic`, `workflow-demo`, `axiom`. E2E test suite.
+- Examples: `basic` (minimal package) and `hello` (real Win32 executable). E2E test suite.
 
 Out of scope in M1 (explicitly): GUI wizard, Authenticode, MSI, launchd/
 systemd service execution, AppImage/DMG/PKG/DEB/RPM generation, incremental
@@ -38,6 +38,10 @@ upgrades, WASM/dynamic plugins.
   (`dll.register`/`dll.unregister`) with arch-safe `regsvr32` isolation landed.
 - Standalone `rsis.exe` packaging landed: embedded runtime/uninstaller stubs
   with fallback to source builds, plus toolchain-free per-package PE branding.
+- Command-line contract landed: help and version for every program, conflict
+  checking before anything runs, NSIS/Inno switch aliases (including an
+  unquoted `/D=`), documented exit codes, progress on stderr, a self-elevation
+  that waits and returns the elevated exit code, and a restart-required notice.
 
 ## Milestone 3 鈥?macOS backend
 

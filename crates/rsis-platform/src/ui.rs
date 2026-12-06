@@ -70,6 +70,14 @@ pub enum ConfirmChoice {
     Cancel,
 }
 
+/// How a message the user only acknowledges is presented.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MessageKind {
+    Info,
+    Warning,
+    Error,
+}
+
 pub trait ConfirmDialog {
     fn confirm(&self, title: &str, message: &str) -> Result<bool, RsisError>;
 
@@ -80,6 +88,10 @@ pub trait ConfirmDialog {
             ConfirmChoice::Cancel
         })
     }
+
+    /// Shows a message the user only acknowledges. Backends without a dialog
+    /// do nothing; callers still write the text to stderr.
+    fn show_message(&self, _title: &str, _message: &str, _kind: MessageKind) {}
 }
 
 pub trait WizardSurface {

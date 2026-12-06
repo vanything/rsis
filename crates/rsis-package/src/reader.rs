@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use rsis_ir::RsisError;
 
 use crate::format::{
-    FOOTER_MAGIC, FOOTER_SIZE, FORMAT_VERSION, HEADER_MAGIC, HEADER_SIZE, package_error, read_u32,
-    read_u64, seek_abs, sha256, sha256_hex,
+    FOOTER_MAGIC, FOOTER_SIZE, FORMAT_VERSION, HEADER_MAGIC, HEADER_SIZE, compression_name,
+    package_error, read_u32, read_u64, seek_abs, sha256, sha256_hex,
 };
 use crate::manifest::{PackageManifest, PayloadFile};
 
@@ -27,6 +27,13 @@ pub struct PackageReader {
     path: PathBuf,
     manifest: PackageManifest,
     compression_method: u32,
+}
+
+impl PackageSummary {
+    /// Name of the compression method used for the payload.
+    pub fn compression_name(&self) -> &'static str {
+        compression_name(self.compression_method)
+    }
 }
 
 impl PackageReader {

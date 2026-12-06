@@ -274,7 +274,11 @@ impl rsis_platform::Elevation for LinuxElevation {
         false
     }
 
-    fn self_elevate(&self, _arguments: &[String]) -> Result<(), RsisError> {
+    fn self_elevate(
+        &self,
+        _arguments: &[std::ffi::OsString],
+        _visible: bool,
+    ) -> Result<i32, RsisError> {
         Err(RsisError::NotImplemented(
             "linux elevation lands in milestone 4".to_string(),
         ))

@@ -1,86 +1,257 @@
-#![cfg_attr(windows, windows_subsystem = "windows")]
-
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::Parser;
+use clap::{ArgGroup, Command, CommandFactory, FromArgMatches, Parser};
 use rsis_actions::context::{InstallContext, PayloadInfo, PayloadSource, RunMode};
 use rsis_ir::RsisError;
 use rsis_ir::action::ActionKind;
 use rsis_ir::manifest::InstallPackage;
-use rsis_ir::types::{EnvironmentSnapshot, Scope};
+use rsis_ir::types::{EnvironmentSnapshot, ExecutionLevel, Scope};
 use rsis_package::PackageManifest;
-use rsis_platform::PlatformBackend;
+use rsis_platform::{MessageKind, PlatformBackend};
 use rsis_transaction::InstallState;
 use rsis_workflow::{Context as VariableContext, Value};
 
+/// Exit codes follow the setup executable: 0 success, 1 failure, 2 usage error.
+const SUCCESS: u8 = 0;
+const FAILURE: u8 = 1;
+const USAGE: u8 = 2;
+
+const RESTART_REQUIRED: &str =
+    "restart required: some files were in use and will be removed after the next restart";
+
 #[derive(Parser, Debug)]
-#[command(name = "rsis-uninstaller", disable_version_flag = true)]
+#[command(
+    name = "rsis-uninstaller",
+    group = ArgGroup::new("mode").args(["silent", "passive"])
+)]
 struct Args {
+    /// Remove the package without any user interface
     #[arg(long)]
     silent: bool,
+
+    /// Remove the package with progress on the console and no prompts
     #[arg(long)]
     passive: bool,
+
+    /// Internal: delete the leftovers of an uninstall that just finished
     #[arg(long, hide = true)]
-    cleanup: Option<std::path::PathBuf>,
+    cleanup: Option<PathBuf>,
 }
 
-fn normalized_args() -> Vec<String> {
-    std::env::args()
-        .enumerate()
-        .map(|(index, argument)| {
-            if index == 0 {
-                return argument;
-            }
-            let lower = argument.to_ascii_lowercase();
-            match lower.as_str() {
-                "/s" | "/silent" | "/verysilent" | "/suppressmsgboxes" => "--silent".to_string(),
-                "/passive" => "--passive".to_string(),
-                "/uninstall" => "--uninstall".to_string(),
-                _ if lower.starts_with("/d=") => {
-                    format!("--dir={}", &argument[3..])
-                }
-                _ if lower.starts_with("/log=") => {
-                    format!("--log={}", &argument[5..])
-                }
-                _ => argument,
-            }
-        })
-        .collect()
+/// The argument parser of an uninstaller; it names the product it removes.
+fn command(manifest: Option<&PackageManifest>) -> Command {
+    match manifest {
+        None => Args::command().version(env!("CARGO_PKG_VERSION")),
+        Some(manifest) => {
+            let metadata = &manifest.package.metadata;
+            Args::command()
+                .name(&metadata.name)
+                .version(metadata.version.to_string())
+                .about(format!(
+                    "Removes {} {} from this computer",
+                    metadata.name, metadata.version
+                ))
+        }
+    }
+}
+
+fn stdout_line(text: &str) {
+    let mut stdout = std::io::stdout();
+    let _ = writeln!(stdout, "{text}");
+    let _ = stdout.flush();
+}
+
+fn stderr_line(text: &str) {
+    let mut stderr = std::io::stderr();
+    let _ = writeln!(stderr, "{text}");
+    let _ = stderr.flush();
 }
 
 fn main() -> ExitCode {
-    let args = Args::parse_from(normalized_args());
+    let backend = rsis_actions::backend();
+    let mut arguments = std::env::args_os();
+    let program = arguments.next().unwrap_or_default();
+    let switches = rsis_platform::command_line::canonical_switches(
+        backend.raw_command_line().as_deref(),
+        arguments,
+    );
+    let loaded = std::env::current_exe()
+        .map_err(|error| RsisError::Execution(format!("cannot locate the uninstaller: {error}")))
+        .and_then(|exe| locate(&exe));
+    let parsed = command(loaded.as_ref().ok().map(|(_, _, manifest)| manifest))
+        .try_get_matches_from(std::iter::once(program).chain(switches.iter().cloned()))
+        .and_then(|matches| Args::from_arg_matches(&matches));
+    let args = match parsed {
+        Ok(args) => args,
+        Err(error) => return usage_failure(error),
+    };
     if let Some(rsis_dir) = &args.cleanup {
         return cleanup_mode(rsis_dir.clone());
     }
-    match run(!args.silent && !args.passive) {
-        Ok(None) => ExitCode::SUCCESS,
-        Ok(Some((failures, reboot_required))) => {
-            if failures.is_empty() {
-                if !args.silent {
-                    if reboot_required {
-                        println!(
-                            "uninstall complete; a restart is required to remove files that were in use"
-                        );
-                    } else {
-                        println!("uninstall complete");
-                    }
-                }
-                ExitCode::SUCCESS
-            } else {
-                for failure in &failures {
-                    eprintln!("warning: {failure}");
-                }
-                ExitCode::from(1)
-            }
-        }
+    let (rsis_dir, install_dir, manifest) = match loaded {
+        Ok(loaded) => loaded,
         Err(error) => {
-            eprintln!("error: {error}");
-            ExitCode::from(1)
+            return fatal(
+                backend,
+                "RSIS uninstaller",
+                &error.message(),
+                backend.owns_console(),
+            );
+        }
+    };
+    let package = manifest.package.clone();
+    let interactive = !args.silent && !args.passive;
+
+    if package.runtime.execution_level == ExecutionLevel::RequireAdministrator
+        && !backend.elevation().is_elevated()
+    {
+        backend.hide_console();
+        return match backend.elevation().self_elevate(&switches, args.passive) {
+            Ok(code) => ExitCode::from(code.clamp(0, 255) as u8),
+            Err(error) => fatal(
+                backend,
+                &package.metadata.name,
+                &error.message(),
+                interactive,
+            ),
+        };
+    }
+
+    if interactive {
+        backend.hide_console();
+    }
+    let progress = Progress {
+        enabled: args.passive,
+    };
+    match uninstall(
+        backend,
+        &manifest,
+        &rsis_dir,
+        &install_dir,
+        interactive,
+        &progress,
+    ) {
+        Ok(None) => ExitCode::from(SUCCESS),
+        Ok(Some(result)) => complete(backend, &package, interactive, args.passive, result),
+        Err(error) => fatal(
+            backend,
+            &package.metadata.name,
+            &error.message(),
+            interactive,
+        ),
+    }
+}
+
+/// Help and version go to stdout with exit code 0, usage errors to stderr with 2.
+fn usage_failure(error: clap::Error) -> ExitCode {
+    let code = if error.use_stderr() { USAGE } else { SUCCESS };
+    let _ = error.print();
+    ExitCode::from(code)
+}
+
+fn fatal(backend: &dyn PlatformBackend, title: &str, message: &str, interactive: bool) -> ExitCode {
+    stderr_line(&format!("error: {message}"));
+    if interactive && let Some(dialog) = backend.confirm_dialog() {
+        backend.hide_console();
+        dialog.show_message(title, message, MessageKind::Error);
+    }
+    ExitCode::from(FAILURE)
+}
+
+/// Finds the install this uninstaller belongs to.
+fn locate(exe: &Path) -> Result<(PathBuf, PathBuf, PackageManifest), RsisError> {
+    let rsis_dir = exe
+        .parent()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| RsisError::Execution("invalid uninstaller location".to_string()))?;
+    let install_dir = rsis_dir
+        .parent()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| RsisError::Execution("invalid install directory".to_string()))?;
+    let manifest_path = rsis_dir.join("manifest.bin");
+    if !manifest_path.is_file() {
+        return Err(RsisError::Package(format!(
+            "missing install manifest at {}",
+            manifest_path.display()
+        )));
+    }
+    let manifest_bytes = std::fs::read(&manifest_path)?;
+    let manifest: PackageManifest = ciborium::de::from_reader(&manifest_bytes[..])
+        .map_err(|error| RsisError::Package(format!("manifest decode failed: {error}")))?;
+    Ok((rsis_dir, install_dir, manifest))
+}
+
+/// Prints one line per removal step in passive mode.
+struct Progress {
+    enabled: bool,
+}
+
+impl Progress {
+    fn step(&self, text: &str) {
+        if self.enabled {
+            stderr_line(&format!("  {text}"));
         }
     }
+}
+
+struct UninstallResult {
+    failures: Vec<String>,
+    restart_required: bool,
+}
+
+/// Reports a finished uninstall to whoever can see it: the console for
+/// scripts, a dialog for a person who started the uninstaller directly.
+fn complete(
+    backend: &dyn PlatformBackend,
+    package: &InstallPackage,
+    interactive: bool,
+    passive: bool,
+    result: UninstallResult,
+) -> ExitCode {
+    let name = &package.metadata.name;
+    let title = format!("Uninstall {name}");
+    if result.failures.is_empty() {
+        if passive {
+            stdout_line(&format!("done: {name} was removed"));
+        }
+        if result.restart_required && !interactive {
+            stdout_line(RESTART_REQUIRED);
+        }
+        if interactive
+            && result.restart_required
+            && let Some(dialog) = backend.confirm_dialog()
+        {
+            dialog.show_message(
+                &title,
+                &format!(
+                    "{name} was removed.\n\nA restart is required to remove the files that were in use."
+                ),
+                MessageKind::Info,
+            );
+        }
+        return ExitCode::from(SUCCESS);
+    }
+    for failure in &result.failures {
+        stderr_line(&format!("warning: {failure}"));
+    }
+    stderr_line(&format!(
+        "error: {name} was not removed completely ({} problem(s), see the uninstall log)",
+        result.failures.len()
+    ));
+    if interactive && let Some(dialog) = backend.confirm_dialog() {
+        dialog.show_message(
+            &title,
+            &format!(
+                "{name} could not be removed completely:\n\n{}",
+                result.failures.join("\n")
+            ),
+            MessageKind::Error,
+        );
+    }
+    ExitCode::from(FAILURE)
 }
 
 struct NoPayload;
@@ -99,31 +270,16 @@ impl PayloadSource for NoPayload {
     }
 }
 
-fn run(interactive: bool) -> Result<Option<(Vec<String>, bool)>, RsisError> {
+fn uninstall(
+    backend: &dyn PlatformBackend,
+    manifest: &PackageManifest,
+    rsis_dir: &Path,
+    install_dir: &Path,
+    interactive: bool,
+    progress: &Progress,
+) -> Result<Option<UninstallResult>, RsisError> {
     let _ = std::env::set_current_dir(std::env::temp_dir());
-    let backend = rsis_actions::backend();
-    let exe = std::env::current_exe()
-        .map_err(|error| RsisError::Execution(format!("cannot locate uninstaller: {error}")))?;
-    let rsis_dir = exe
-        .parent()
-        .map(Path::to_path_buf)
-        .ok_or_else(|| RsisError::Execution("invalid uninstaller location".to_string()))?;
-    let install_dir = rsis_dir
-        .parent()
-        .map(Path::to_path_buf)
-        .ok_or_else(|| RsisError::Execution("invalid install directory".to_string()))?;
-
-    let manifest_path = rsis_dir.join("manifest.bin");
-    if !manifest_path.is_file() {
-        return Err(RsisError::Package(format!(
-            "missing install manifest at {}",
-            manifest_path.display()
-        )));
-    }
-    let manifest_bytes = std::fs::read(&manifest_path)?;
-    let manifest: PackageManifest = ciborium::de::from_reader(&manifest_bytes[..])
-        .map_err(|error| RsisError::Package(format!("manifest decode failed: {error}")))?;
-    let package = manifest.package.clone();
+    let package = &manifest.package;
     if let Some(registry) = backend.registry() {
         registry.set_view(package.install.registry_view);
     }
@@ -138,7 +294,7 @@ fn run(interactive: bool) -> Result<Option<(Vec<String>, bool)>, RsisError> {
         }
     }
 
-    let state = read_state(&rsis_dir).or_else(|| read_state_from_base(backend, &package));
+    let state = read_state(rsis_dir).or_else(|| read_state_from_base(backend, package));
     let scope = state
         .as_ref()
         .map(|state| state.scope)
@@ -173,14 +329,14 @@ fn run(interactive: bool) -> Result<Option<(Vec<String>, bool)>, RsisError> {
     variables.set("version", Value::Str(package.metadata.version.to_string()));
 
     let context = InstallContext {
-        package: &package,
+        package,
         mode: RunMode::Uninstall,
-        install_dir: install_dir.clone(),
+        install_dir: install_dir.to_path_buf(),
         scope,
         variables,
         selected_components: components,
         selected_tasks: tasks,
-        journal_dir: rsis_dir.clone(),
+        journal_dir: rsis_dir.to_path_buf(),
         backend,
         payload: &NoPayload,
         environment_before: Default::default(),
@@ -188,27 +344,34 @@ fn run(interactive: bool) -> Result<Option<(Vec<String>, bool)>, RsisError> {
         lock_sessions: Default::default(),
         previous_shared: Default::default(),
         shared_added: Default::default(),
+        restart_required: Default::default(),
     };
 
     let mut failures = Vec::new();
-    let mut reboot_required = false;
+    let mut restart_required = false;
 
+    progress.step("closing running applications");
     for name in &package.uninstall.close_processes {
         let _ = backend.process().stop_by_image_name(name, 5000, true);
     }
 
+    progress.step("removing services");
     remove_services(&context, &mut failures);
+    progress.step("unregistering DLLs");
     remove_dlls(&context, &mut failures);
 
     if package.uninstall.remove_shortcuts {
+        progress.step("removing shortcuts");
         remove_shortcuts(&context, &mut failures);
     }
 
     if package.uninstall.remove_registry {
+        progress.step("removing registry entries");
         remove_registry_entries(&context, &mut failures);
     }
 
     if package.uninstall.remove_environment {
+        progress.step("restoring environment variables");
         let snapshots = state
             .as_ref()
             .map(|state| state.environment.as_slice())
@@ -216,6 +379,7 @@ fn run(interactive: bool) -> Result<Option<(Vec<String>, bool)>, RsisError> {
         remove_environment_entries(&context, snapshots, &mut failures);
     }
 
+    progress.step("removing files");
     let shared_paths: BTreeSet<String> = state
         .as_ref()
         .map(|state| state.shared_files.iter().cloned().collect())
@@ -223,19 +387,24 @@ fn run(interactive: bool) -> Result<Option<(Vec<String>, bool)>, RsisError> {
     let retained_shared = release_shared_files(backend, scope, &shared_paths, &mut failures);
     remove_files(
         &context,
-        &manifest,
+        manifest,
         &shared_paths,
         &retained_shared,
         &mut failures,
-        &mut reboot_required,
+        &mut restart_required,
     );
+    progress.step("removing directories");
     remove_directories(&context, &mut failures);
-    prune_empty_dirs(&install_dir, &rsis_dir);
-    remove_arp_key(backend, &package, scope, &mut failures);
-    cleanup_local_state(backend, &rsis_dir, &install_dir, &package, &mut failures);
+    prune_empty_dirs(install_dir, rsis_dir);
+    progress.step("removing the program entries");
+    remove_arp_key(backend, package, scope, &mut failures);
+    cleanup_local_state(backend, rsis_dir, install_dir, package, &mut failures);
 
-    append_log(backend, &package, scope, &failures);
-    Ok(Some((failures, reboot_required)))
+    append_log(backend, package, scope, &failures);
+    Ok(Some(UninstallResult {
+        failures,
+        restart_required,
+    }))
 }
 
 fn read_state(rsis_dir: &Path) -> Option<InstallState> {

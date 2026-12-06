@@ -86,7 +86,9 @@ apps\rsis-cli\examples\basic\out\RSIS Basic-Setup.exe --uninstall --silent
 `apps/rsis-cli/examples/hello` packages an actual Win32 executable instead of
 text stand-ins. The demo app source is `app-src/main.rs`; `build.cmd` compiles
 it with `rustc` (GUI subsystem: a MessageBox stays open until dismissed), filters out `*.pdb` via `[[files]] exclude`, builds the setup,
-and installs it silently:
+and installs it silently. `[build] icon` brands the setup, the uninstaller and
+the wizard with `app.ico`; the same file is shipped and used as the desktop
+shortcut icon:
 
 ```console
 apps\rsis-cli\examples\hello\build.cmd
@@ -104,6 +106,13 @@ apps\rsis-cli\examples\hello\out\RSIS Hello-Setup.exe --silent
 
 ## CLI
 
+All three programs follow the same conventions: `--kebab-case` switches with a
+one-line description in `-h/--help`, `-V/--version`, results on stdout,
+progress and `error:`/`warning:` diagnostics on stderr, and exit code 2 for a
+command line that is wrong.
+
+### `rsis` — compiler and package tools
+
 | Command | Description |
 |---|---|
 | `rsis build <installer.toml>` | Compile config, pack files, produce the setup executable |
@@ -111,23 +120,86 @@ apps\rsis-cli\examples\hello\out\RSIS Hello-Setup.exe --silent
 | `rsis plan <installer.toml>` | Print the install plan: actions, files, registry, capabilities |
 | `rsis inspect <setup.exe>` | Read a built package: metadata, files, actions, integrity |
 
-Generated installers accept:
+| Option | Commands | Description |
+|---|---|---|
+| `--target <windows\|macos\|linux>` | `build`, `validate`, `plan` | Target platform (default: the host). `build` can only produce the host platform. |
+| `--stubs-from-source` | `build` | Build the runtime and uninstaller from this source tree instead of using the embedded stubs |
+| `--runtime-stub <path>`, `--uninstaller-stub <path>` | `build` | Use these stub executables; also read from `RSIS_RUNTIME_BIN` and `RSIS_UNINSTALLER_BIN` |
+| `--files`, `--actions` | `inspect` | List the payload files / the actions and their execution order |
+| `--verify` | `inspect` | Verify the SHA-256 of every payload file |
+| `--json` | `inspect` | Print JSON instead of text (always with files and actions) |
 
-| Option | Description |
+### Generated setup executable
+
+| Switch | Description |
 |---|---|
-| `--silent` / `--passive` | Suppress (all / most) interaction; console progress in passive |
-| `--gui` | Run the native Win32 wizard (default when `[runtime] default-mode = "gui"`) |
-| `--dir <path>` | Override install directory |
-| `--components a,b` | Override component selection |
-| `--tasks a,b` | Override task selection |
-| `--profile <id>` | Select a preconfigured install profile |
-| `--extract <dir>` | Extract payload only, no system changes |
-| `--repair` | Re-deploy all selected payload files and re-apply actions, even for the same version |
-| `--uninstall` | Run uninstallation (works standalone from `.rsis\` too) |
-| `--log <file>` | Copy the install log to a specific path |
-| `/S`, `/SILENT`, `/VERYSILENT` | NSIS-compatible aliases for `--silent` |
-| `/REPAIR` | NSIS-compatible alias for `--repair` |
-| `/D=<path>` | NSIS-compatible alias for `--dir <path>` (must be the last argument, unquoted) |
+| `--silent` | Install without any user interface; prints nothing on success |
+| `--passive` | Install with progress on the console and no prompts |
+| `--gui` | Run the native Win32 wizard |
+| `--dir <dir>` | Install directory (needs `[install] allow-directory-override`) |
+| `--components <id,…>`, `--tasks <id,…>` | Override the selection; repeat the switch or separate ids with commas |
+| `--profile <id>` | Apply a preconfigured profile |
+| `--extract <dir>` | Write the payload to a directory without installing anything (needs `[runtime] allow-extract`) |
+| `--repair` | Redeploy the files and rerun the actions of an installed version |
+| `--uninstall` | Run the uninstaller of the installed package and return its exit code |
+| `--lang <id>` | Language for messages and the wizard |
+| `--log <file>` | Copy the install log to a file |
+| `-h/--help`, `-V/--version` | Help; `<name> <version>` of the package |
+
+- The mode is the first that applies: an explicit mode switch, the selected
+  profile's `mode`, then `[runtime] default-mode`.
+- Switches that do not belong together are rejected before anything runs, for
+  example `--silent --passive`, `--uninstall --dir`, or `--extract` with any
+  other switch. Component, task, profile and language ids are checked against
+  the package and listed in `--help`.
+- After an install that had to defer in-use files to the next restart
+  (`restart-replace`), stdout ends with `restart required: …`.
+- A package with `execution-level = "require-administrator"` starts itself
+  elevated through UAC, waits for that run and returns its exit code. For
+  unattended deployments start it from an elevated context.
+
+#### Windows-style aliases
+
+`/SWITCH` arguments from NSIS and Inno Setup are accepted, case-insensitively:
+
+| Alias | Canonical switch | Comes from |
+|---|---|---|
+| `/S`, `/VERYSILENT` | `--silent` | NSIS, Inno Setup |
+| `/SILENT`, `/PASSIVE` | `--passive` | Inno Setup (`/SILENT` keeps visible progress) |
+| `/SUPPRESSMSGBOXES` | with `/SILENT` or `/VERYSILENT`: no change; alone: `--silent` | Inno Setup |
+| `/D=<path>`, `/DIR=<path>` | `--dir <path>` | NSIS, Inno Setup |
+| `/COMPONENTS=`, `/TASKS=`, `/PROFILE=` | `--components=`, `--tasks=`, `--profile=` | Inno Setup |
+| `/LANG=`, `/LOG=` | `--lang=`, `--log=` | NSIS and Inno Setup, Inno Setup |
+| `/UNINSTALL`, `/REPAIR`, `/GUI` | `--uninstall`, `--repair`, `--gui` | RSIS |
+| `/?`, `/HELP` | `--help` | Windows, Inno Setup |
+
+`/D=` follows the NSIS rule: the path may stay unquoted even with spaces
+(`setup.exe /S /D=C:\Program Files\App`), and switches after it are still
+parsed (`setup.exe /S /D=C:\Program Files\App /LOG=C:\temp\setup.log`). Other
+NSIS/Inno switches such as `/NCRC` or `/NORESTART` are unknown arguments.
+
+#### Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Success |
+| 1 | Failure: changes were rolled back, or the user cancelled |
+| 2 | Usage error: unknown or conflicting switch, unknown id |
+| 3 | An interrupted earlier installation was rolled back and nothing was installed; run setup again |
+
+### Uninstaller (`<install dir>\.rsis\uninstall.exe`)
+
+| Switch | Description |
+|---|---|
+| (none) | Ask for confirmation, then remove the package |
+| `--silent` / `/S` | Remove without any user interface; prints nothing on success |
+| `--passive` | Print one line per removal step, then `done:` on stdout |
+
+It also accepts `-h/--help`, `-V/--version` and `/SILENT`, prints
+`restart required: …` when files in use are removed after the next restart,
+and uses exit codes 0, 1 and 2 the same way setup does.
+`setup.exe --uninstall [--silent\|--passive]` runs it and returns its exit code;
+Add/Remove Programs gets both `UninstallString` and `QuietUninstallString`.
 
 ## Repository layout
 

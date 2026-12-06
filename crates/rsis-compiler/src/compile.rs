@@ -510,7 +510,7 @@ fn validate_capabilities(
         && config.runtime.execution_level == rsis_ir::types::ExecutionLevel::AsInvoker
     {
         return Err(CompileError::new(
-            "[install] scope = \"machine\" requires runtime execution-level \"require-admin\" or \"highest-available\"",
+            "[install] scope = \"machine\" requires runtime execution-level \"require-administrator\" or \"highest-available\"",
         ));
     }
     for profile in &config.profiles {

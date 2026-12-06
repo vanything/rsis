@@ -58,3 +58,24 @@ pub fn seek_abs<R: Seek>(reader: &mut R, offset: u64) -> Result<(), RsisError> {
 pub fn package_error(message: impl Into<String>) -> RsisError {
     RsisError::Package(message.into())
 }
+
+/// Name of a payload compression method as stored in the package footer.
+pub fn compression_name(method: u32) -> &'static str {
+    match method {
+        0 => "none",
+        1 => "zstd",
+        _ => "unknown",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compression_name;
+
+    #[test]
+    fn names_the_stored_compression_methods() {
+        assert_eq!(compression_name(0), "none");
+        assert_eq!(compression_name(1), "zstd");
+        assert_eq!(compression_name(99), "unknown");
+    }
+}

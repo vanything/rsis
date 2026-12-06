@@ -204,7 +204,11 @@ impl rsis_platform::Elevation for MacosElevation {
         false
     }
 
-    fn self_elevate(&self, _arguments: &[String]) -> Result<(), RsisError> {
+    fn self_elevate(
+        &self,
+        _arguments: &[std::ffi::OsString],
+        _visible: bool,
+    ) -> Result<i32, RsisError> {
         Err(RsisError::NotImplemented(
             "macos elevation lands in milestone 3".to_string(),
         ))

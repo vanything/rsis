@@ -60,7 +60,7 @@ cargo run -p rsis-cli -- build apps/rsis-cli/examples/basic/installer.toml
 
 ## Conventions
 
-- Edition 2021, `workspace = true` inheritance for version/license/metadata.
+- Edition 2024, `workspace = true` inheritance for version/license/metadata.
 - Config schema (`installer.toml`): keys and enum values are lowercase
   `kebab-case` (Cargo-manifest style); Rust struct field identifiers stay
   `snake_case` and rely on `#[serde(rename_all = "kebab-case")]`. Policy values
@@ -71,6 +71,16 @@ cargo run -p rsis-cli -- build apps/rsis-cli/examples/basic/installer.toml
 - Errors: `thiserror` enums per crate; `rsis-ir::RsisError` is the cross-crate
   umbrella. No `unwrap()`/`expect()`/`panic!()` in runtime or library code
   paths — return errors; installer code must always be able to roll back.
+  `RsisError::message()` is the text for the person running a generated
+  binary; `Display` adds the category for logs.
+- Command lines (`rsis`, the setup runtime, the uninstaller) follow the
+  contract in `docs/architecture.md`: clap derive with a doc comment on every
+  command and switch, `-V/--version`, conflicting switches rejected by the
+  parser, results on stdout and diagnostics on stderr, exit codes 0/1/2/3.
+  Windows-style `/SWITCH` aliases go through `rsis-platform::command_line`,
+  never a hand-written `match` in an app. Console output is best-effort
+  (`writeln!` with the result ignored): `println!`/`eprintln!` panic when a
+  process has no console, which would replace the real exit code.
 - Action implementations live in `rsis-actions`; every action MUST have unit
   tests covering the success, failure, and rollback path.
 - Windows API code goes in `rsis-platform-windows`, never scattered into
@@ -102,6 +112,9 @@ cargo run -p rsis-cli -- build apps/rsis-cli/examples/basic/installer.toml
 - The package format → bump the format version and update
   `docs/package-format.md`; readers must reject unknown newer versions.
 - Behavior visible to users → update `README.md` examples.
+- The command line of any program → update the CLI section of `README.md`, the
+  command-line contract in `docs/architecture.md`, and the tests next to the
+  parser (`cli` tests in `apps/rsis-runtime`, `tests/e2e.rs`).
 
 ## Known milestone-1 limitations
 

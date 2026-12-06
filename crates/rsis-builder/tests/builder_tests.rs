@@ -81,23 +81,44 @@ fn probe_glob_variants() {
 
 #[test]
 fn embeds_language_resources() {
-    let base = example_dir("axiom");
-    let options = rsis_builder::BuildOptions {
-        config_path: base.join("installer.toml"),
-        target: None,
-        runtime_binary: Some(fake_stub(&base, "runtime-stub.bin")),
-        uninstaller_binary: Some(fake_stub(&base, "uninstaller-stub.bin")),
-        runtime_stub: None,
-        uninstaller_stub: None,
-        source_stubs: false,
-    };
+    let dir = std::env::temp_dir().join(format!("rsis-language-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("payload")).unwrap();
+    std::fs::create_dir_all(dir.join("langs")).unwrap();
+    std::fs::write(dir.join("payload/app.txt"), "payload").unwrap();
+    std::fs::write(
+        dir.join("langs/en-US.toml"),
+        "install.start = \"Installing LanguageTest\"\n",
+    )
+    .unwrap();
+    let config = r#"
+[package]
+id = "com.rsis.language.test"
+name = "LanguageTest"
+version = "1.0.0"
+
+[language]
+default = "en-US"
+
+[language.files]
+en-US = "langs/en-US.toml"
+
+[[files]]
+source = "payload/**"
+target = "{install_dir}"
+"#;
+    std::fs::write(dir.join("installer.toml"), config).unwrap();
+    let mut options = rsis_builder::BuildOptions::new(dir.join("installer.toml"));
+    options.runtime_binary = Some(fake_stub(&dir, "runtime-stub.bin"));
+    options.uninstaller_binary = Some(fake_stub(&dir, "uninstaller-stub.bin"));
     let output = rsis_builder::build(&options).unwrap();
     let mut reader = rsis_package::PackageReader::open(&output.output).unwrap();
     let resource = reader.read_resource("language/en-US.toml").unwrap();
     let text = String::from_utf8(resource).unwrap();
-    assert!(text.contains("Axiom"));
+    assert!(text.contains("LanguageTest"));
     assert!(reader.manifest().special.uninstaller.is_some());
     let _ = std::fs::remove_file(output.output);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

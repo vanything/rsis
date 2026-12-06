@@ -444,6 +444,7 @@ fn deploy_file(
                         target.display()
                     ))
                 })?;
+            context.mark_restart_required();
             undos.push(UndoRecord::CreatedFile {
                 path: temp.to_string_lossy().to_string(),
             });
@@ -985,6 +986,7 @@ fn file_delete(
     }
     let undo = if restart_replace {
         fs.schedule_reboot_delete(&target)?;
+        context.mark_restart_required();
         UndoRecord::None
     } else {
         let id = save_backup_with_lock_release(context, &node.id, &target)?;

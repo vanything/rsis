@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use rsis_ir::Platform;
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt as _;
 
 fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -63,8 +65,15 @@ impl Project {
     }
 
     fn cleanup_state(&self) {
-        if let Some(base) = self.state_base() {
-            let _ = std::fs::remove_dir_all(base);
+        if let Some(package_dir) =
+            std::env::var_os("LOCALAPPDATA").map(|base| PathBuf::from(base).join(&self.package_id))
+        {
+            let _ = std::fs::remove_dir_all(&package_dir);
+            assert!(
+                !package_dir.exists(),
+                "the package state was left behind at {}",
+                package_dir.display()
+            );
         }
     }
 
@@ -213,6 +222,10 @@ fn install_verify_upgrade_uninstall() {
 
     let install = project.install(&setup);
     assert!(install.status.success(), "install failed: {install:?}");
+    assert!(
+        install.stdout.is_empty() && install.stderr.is_empty(),
+        "a silent install prints nothing on success: {install:?}"
+    );
     assert_eq!(
         std::fs::read_to_string(project.install_dir.join("app.txt")).unwrap(),
         "version one"
@@ -432,12 +445,144 @@ fn passive_mode_prints_progress() {
         output.status.success(),
         "passive install failed: {output:?}"
     );
+    // Progress is a diagnostic and goes to stderr; stdout only carries results.
+    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+    assert!(
+        stderr.contains('%') || stderr.contains("deploy.file"),
+        "expected progress output on stderr, got: {stderr}"
+    );
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     assert!(
-        stdout.contains('%') || stdout.contains("deploy.file"),
-        "expected progress output, got: {stdout}"
+        stdout.contains("done:") && !stdout.contains('%'),
+        "stdout should only carry the result, got: {stdout}"
     );
     assert!(project.install_dir.join("app.txt").is_file());
+    project.cleanup();
+}
+
+#[test]
+fn setup_switches_are_checked_before_anything_runs() {
+    let project = Project::new("switches");
+    project.write_config("1.2.3", "", "");
+    project.write_payload("never installed");
+    let setup = project.build();
+
+    let version = run(&setup, &["--version"]);
+    assert!(version.status.success(), "{version:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&version.stdout).trim(),
+        "RsisE2E 1.2.3"
+    );
+    let help = run(&setup, &["--help"]);
+    assert!(help.status.success(), "{help:?}");
+    let help = String::from_utf8_lossy(&help.stdout).to_string();
+    for expected in [
+        "--silent",
+        "--components <ID>",
+        "Install without any user interface",
+    ] {
+        assert!(help.contains(expected), "help lacks `{expected}`:\n{help}");
+    }
+    for conflicting in [
+        &["--silent", "--passive"][..],
+        &["--extract", "out", "--silent"],
+        &["--uninstall", "--dir", "dir"],
+        &["--uninstall", "--repair"],
+        &["--components", "nope"],
+        &["/COMPONENTS=nope"],
+    ] {
+        let output = run(&setup, conflicting);
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "{conflicting:?} should be a usage error: {output:?}"
+        );
+    }
+    assert!(!project.state_base().unwrap().exists());
+    project.cleanup();
+}
+
+#[test]
+fn nsis_style_switches_install_an_unquoted_directory() {
+    let project = Project::new("nsis");
+    project.cleanup_registry();
+    project.write_config("1.0.0", "", "");
+    project.write_payload("nsis payload");
+    let setup = project.build();
+    let install_dir = project.dir.join("directory with spaces");
+
+    // The canonical NSIS line: `/S` and an unquoted `/D=` path with spaces.
+    let output = Command::new(&setup)
+        .raw_arg(format!("/SILENT /D={}", install_dir.display()))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "install failed: {output:?}");
+    assert_eq!(
+        std::fs::read_to_string(install_dir.join("app.txt")).unwrap(),
+        "nsis payload"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+    assert!(
+        stderr.contains('%') || stderr.contains("deploy.file"),
+        "Inno's /SILENT keeps console progress: {stderr}"
+    );
+
+    let uninstaller = install_dir.join(".rsis/uninstall.exe");
+    let uninstall = run(&uninstaller, &["/S"]);
+    assert!(
+        uninstall.status.success(),
+        "uninstall failed: {uninstall:?}"
+    );
+    assert!(wait_until(5_000, || !install_dir.exists()));
+    project.cleanup();
+}
+
+#[test]
+fn setup_uninstall_runs_the_uninstaller_and_returns_its_exit_code() {
+    let project = Project::new("setup-uninstall");
+    project.cleanup_registry();
+    project.write_config("1.0.0", "", "");
+    project.write_payload("payload");
+    let setup = project.build();
+    let install = project.install(&setup);
+    assert!(install.status.success(), "install failed: {install:?}");
+
+    let uninstall = run(&setup, &["--uninstall", "--silent"]);
+    assert!(
+        uninstall.status.success(),
+        "uninstall failed: {uninstall:?}"
+    );
+    assert!(wait_until(5_000, || {
+        !project.install_dir.join(".rsis").exists()
+    }));
+
+    let again = run(&setup, &["--uninstall", "--silent"]);
+    assert_eq!(again.status.code(), Some(1), "{again:?}");
+    let stderr = String::from_utf8_lossy(&again.stderr).to_string();
+    assert!(stderr.contains("not installed"), "{stderr}");
+    project.cleanup();
+}
+
+#[test]
+fn uninstaller_passive_mode_prints_progress() {
+    let project = Project::new("uninstall-passive");
+    project.cleanup_registry();
+    project.write_config("1.0.0", "", "");
+    project.write_payload("payload");
+    let setup = project.build();
+    let install = project.install(&setup);
+    assert!(install.status.success(), "install failed: {install:?}");
+
+    let uninstaller = project.install_dir.join(".rsis/uninstall.exe");
+    let uninstall = run(&uninstaller, &["--passive"]);
+    assert!(
+        uninstall.status.success(),
+        "uninstall failed: {uninstall:?}"
+    );
+    let stderr = String::from_utf8_lossy(&uninstall.stderr).to_string();
+    assert!(stderr.contains("removing files"), "{stderr}");
+    let stdout = String::from_utf8_lossy(&uninstall.stdout).to_string();
+    assert!(stdout.contains("done:"), "{stdout}");
     project.cleanup();
 }
 
@@ -479,15 +624,29 @@ fn interrupted_transaction_is_rolled_back_on_next_start() {
         .args(["--silent", "--dir", project.install_dir.to_str().unwrap()])
         .output()
         .unwrap();
+    // Recovery stops before installing: the documented exit code tells
+    // automation to run setup a second time.
     assert_eq!(
         output.status.code(),
-        Some(2),
-        "expected recovery exit code 2: {output:?}"
+        Some(3),
+        "expected the recovery exit code 3: {output:?}"
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("rolled back"),
+        "{output:?}"
+    );
+    assert!(
+        !project.install_dir.join("app.txt").exists(),
+        "recovery must not install in the same run: {output:?}"
     );
     assert!(
         !victim.exists(),
         "recovery should roll back files created by the interrupted install"
     );
+
+    let install = project.install(&setup);
+    assert!(install.status.success(), "second run failed: {install:?}");
+    assert!(project.install_dir.join("app.txt").is_file());
     project.cleanup();
 }
 

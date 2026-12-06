@@ -166,9 +166,15 @@ limitation.
 | Mode | `dialog.*` | UI events | Default answers |
 |---|---|---|---|
 | `silent` | `fail` unless `silent-behavior = "default"` | none | components: defaults + required |
-| `passive` | `default` | console progress | same as silent |
+| `passive` | `default` | console progress (stderr) | same as silent |
 | `extract` | never run (payload only) | none | — |
 | `uninstall` | as install modes | | |
+
+The mode is the first that applies: an explicit `--silent`/`--passive`/`--gui`,
+the selected profile's `mode`, then `[runtime] default-mode`. An action that
+defers a file operation to the next restart (`restart-replace` on a deployed
+or deleted file) does not fail: the run ends successfully and stdout reports
+`restart required: …`.
 
 ## Static checks (compiler)
 

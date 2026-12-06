@@ -14,6 +14,13 @@ pub struct ProcessLaunch {
 pub trait ProcessManager {
     fn start(&self, launch: &ProcessLaunch) -> Result<i64, RsisError>;
 
+    /// Starts a child that shares this process's console, so its console
+    /// output reaches the same terminal. Without a console the child runs
+    /// without a window, exactly like `start`.
+    fn start_attached(&self, launch: &ProcessLaunch) -> Result<i64, RsisError> {
+        self.start(launch)
+    }
+
     fn pids_by_image_name(&self, image_name: &str) -> Result<Vec<u32>, RsisError>;
 
     fn stop_by_image_name(
